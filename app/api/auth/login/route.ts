@@ -1,0 +1,4 @@
+import { NextResponse } from 'next/server';
+import { createHmac } from 'node:crypto';
+function sessionValue(login: string) { const secret = process.env.AUTH_SECRET || 'bsmi-local-session-secret'; return `${login}.${createHmac('sha256', secret).update(login).digest('hex')}`; }
+export async function POST(request: Request) { const body = await request.json(); const login = process.env.ADMIN_LOGIN; const password = process.env.ADMIN_PASSWORD; if (!login || !password) return NextResponse.json({ error: 'Admin credentiallari sozlanmagan' }, { status: 503 }); if (body.login !== login || body.password !== password) return NextResponse.json({ error: 'Login yoki parol noto‘g‘ri' }, { status: 401 }); const response = NextResponse.json({ ok: true, redirect: '/admin' }); response.cookies.set('bsmi_admin_session', sessionValue(login), { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 60 * 60 * 8 }); return response; }
