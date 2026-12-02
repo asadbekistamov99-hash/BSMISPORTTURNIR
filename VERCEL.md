@@ -1,7 +1,7 @@
 # Vercel deployment
 
 1. Vercel’da **Add New → Project → Import Git Repository** orqali `asadbekistamov99-hash/BSMISPORTTURNIR` repository’sini tanlang.
-2. Framework preset: **Next.js**. Build command: `npm run build`. Output directory: default.
+2. Framework preset: **Next.js**. Build command: `npm run build`. The build applies the Prisma schema before compiling. Output directory: default.
 3. Environment Variables qo‘shing:
 
 ```text
