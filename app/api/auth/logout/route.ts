@@ -1,2 +1,8 @@
 import { NextResponse } from 'next/server';
-export function POST() { const response = NextResponse.json({ ok: true }); response.cookies.set('bsmi_admin_session', '', { httpOnly: true, expires: new Date(0), path: '/' }); return response; }
+import { buildClearSessionCookieHeader } from '@/lib/session';
+
+export function POST(request: Request) {
+  const response = NextResponse.json({ ok: true });
+  response.headers.set('Set-Cookie', buildClearSessionCookieHeader(request));
+  return response;
+}

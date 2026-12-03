@@ -1,13 +1,83 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { isAdminRequest } from '@/lib/session';
+import {
+  buildParticipantCookieHeader,
+  getParticipantIdFromRequest,
+  isAdminRequest,
+  signParticipantToken,
+} from '@/lib/session';
 
-export async function GET(request: Request) { if (!isAdminRequest(request)) return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 }); try { const registrations = await db.registration.findMany({ include: { participant: true, tournament: true }, orderBy: { createdAt: 'desc' } }); return NextResponse.json(registrations); } catch { return NextResponse.json({ error: 'Database ulanmagan' }, { status: 503 }); } }
+export async function GET(request: Request) {
+  if (!isAdminRequest(request)) {
+    return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
+  }
+  try {
+    const registrations = await db.registration.findMany({
+      include: { participant: true, tournament: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return NextResponse.json(registrations);
+  } catch {
+    return NextResponse.json({ error: 'Database ulanmagan' }, { status: 503 });
+  }
+}
 
 export async function POST(request: Request) {
-  const body = await request.json();
-  if (!body.tournamentId || !body.firstName || !body.lastName || !body.consent) return NextResponse.json({ error: 'Majburiy ma’lumotlar yoki rozilik yetishmaydi' }, { status: 400 });
-  const participant = await db.participant.create({ data: { firstName: body.firstName, lastName: body.lastName, faculty: body.faculty, course: body.course, consentAt: new Date() } });
-  const registration = await db.registration.create({ data: { tournamentId: body.tournamentId, participantId: participant.id } });
-  return NextResponse.json(registration, { status: 201 });
+  try {
+    const body = await request.json();
+    const tournamentId = typeof body?.tournamentId === 'string' ? body.tournamentId.trim() : '';
+    const firstName = typeof body?.firstName === 'string' ? body.firstName.trim() : '';
+    const lastName = typeof body?.lastName === 'string' ? body.lastName.trim() : '';
+    const faculty = typeof body?.faculty === 'string' ? body.faculty.trim() : '';
+    const course =
+      body?.course !== undefined && body?.course !== null && body?.course !== ''
+        ? Number(body.course)
+        : undefined;
+
+    if (!tournamentId || !firstName || !lastName || !body.consent) {
+      return NextResponse.json({ error: 'Majburiy ma’lumotlar yoki rozilik yetishmaydi' }, { status: 400 });
+    }
+
+    const existingId = getParticipantIdFromRequest(request);
+    let participant = existingId
+      ? await db.participant.findUnique({ where: { id: existingId } }).catch(() => null)
+      : null;
+
+    if (participant) {
+      participant = await db.participant.update({
+        where: { id: participant.id },
+        data: { firstName, lastName, faculty: faculty || null, course: course ?? null },
+      });
+    } else {
+      participant = await db.participant.create({
+        data: {
+          firstName,
+          lastName,
+          faculty: faculty || undefined,
+          course,
+          consentAt: new Date(),
+        },
+      });
+    }
+
+    const existingReg = await db.registration.findFirst({
+      where: { tournamentId, participantId: participant.id },
+    });
+    if (existingReg) {
+      return NextResponse.json({ error: 'Siz ushbu turnirga allaqachon ariza topshirgansiz' }, { status: 409 });
+    }
+
+    const registration = await db.registration.create({
+      data: { tournamentId, participantId: participant.id, status: 'PENDING' },
+    });
+
+    const response = NextResponse.json(registration, { status: 201 });
+    response.headers.set(
+      'Set-Cookie',
+      buildParticipantCookieHeader(request, signParticipantToken(participant.id)),
+    );
+    return response;
+  } catch {
+    return NextResponse.json({ error: 'Ro‘yxatdan o‘tishda xatolik yuz berdi' }, { status: 500 });
+  }
 }

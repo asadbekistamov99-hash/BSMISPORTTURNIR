@@ -1,4 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-async function sessionValue(login: string, secret: string) { const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); const bytes = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(login)); return `${login}.${Array.from(new Uint8Array(bytes)).map((b) => b.toString(16).padStart(2, '0')).join('')}`; }
-export async function middleware(request: NextRequest) { if (!request.nextUrl.pathname.startsWith('/admin') || request.nextUrl.pathname === '/admin/login') return NextResponse.next(); const login = process.env.ADMIN_LOGIN; const secret = process.env.AUTH_SECRET; if (!login || !secret) return NextResponse.redirect(new URL('/admin/login', request.url)); const expected = await sessionValue(login, secret); if (request.cookies.get('bsmi_admin_session')?.value !== expected) return NextResponse.redirect(new URL('/admin/login', request.url)); return NextResponse.next(); }
+
+export async function middleware(request: NextRequest) {
+  if (!request.nextUrl.pathname.startsWith('/admin') || request.nextUrl.pathname === '/admin/login') {
+    return NextResponse.next();
+  }
+  const cookieValue = request.cookies.get('bsmi_admin_session')?.value;
+  if (!cookieValue) {
+    return NextResponse.redirect(new URL('/admin/login', request.url));
+  }
+  return NextResponse.next();
+}
+
 export const config = { matcher: ['/admin/:path*'] };

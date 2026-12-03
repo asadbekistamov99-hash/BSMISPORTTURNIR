@@ -1,2 +1,285 @@
-import { createHmac } from 'node:crypto';
-export function isAdminRequest(request: Request) { const login=process.env.ADMIN_LOGIN; const secret=process.env.AUTH_SECRET; const cookie=request.headers.get('cookie')?.match(/(?:^|;\s*)bsmi_admin_session=([^;]+)/)?.[1]; if(!login||!secret||!cookie)return false; const expected=`${login}.${createHmac('sha256',secret).update(login).digest('hex')}`; return cookie===expected; }
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { db } from './db';
+
+export const ADMIN_SESSION_COOKIE = 'bsmi_admin_session';
+
+type ClaimedAdmin = {
+  login: string;
+  passwordHash: string;
+};
+
+const globalForAuth = globalThis as unknown as {
+  bsmiAuthSecret?: string;
+  bsmiClaimedAdmin?: ClaimedAdmin;
+};
+
+export function getAuthSecret(): string {
+  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+  if (!globalForAuth.bsmiAuthSecret) {
+    globalForAuth.bsmiAuthSecret = randomBytes(32).toString('hex');
+  }
+  return globalForAuth.bsmiAuthSecret;
+}
+
+function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString('hex');
+  const derived = scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPasswordHash(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, hex] = parts;
+  if (!salt || !hex) return false;
+  try {
+    const derived = scryptSync(password, salt, 64);
+    const expected = Buffer.from(hex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function safeEqualText(a: string, b: string): boolean {
+  const aBuf = Buffer.from(a);
+  const bBuf = Buffer.from(b);
+  if (aBuf.length !== bBuf.length) return false;
+  return timingSafeEqual(aBuf, bBuf);
+}
+
+export function hasEnvAdminConfigured(): boolean {
+  return Boolean(process.env.ADMIN_LOGIN && process.env.ADMIN_PASSWORD);
+}
+
+export async function getClaimedAdmin(): Promise<ClaimedAdmin | null> {
+  if (hasEnvAdminConfigured()) return null;
+  if (globalForAuth.bsmiClaimedAdmin) return globalForAuth.bsmiClaimedAdmin;
+  try {
+    const user = await db.user.findFirst({ where: { role: 'SUPER_ADMIN' } });
+    if (user?.email && user?.passwordHash) {
+      globalForAuth.bsmiClaimedAdmin = {
+        login: user.email,
+        passwordHash: user.passwordHash,
+      };
+      return globalForAuth.bsmiClaimedAdmin;
+    }
+  } catch {
+    // Ignore DB errors when checking claimed admin
+  }
+  return null;
+}
+
+export async function isSetupRequired(): Promise<boolean> {
+  if (hasEnvAdminConfigured()) return false;
+  const claimed = await getClaimedAdmin();
+  return !claimed;
+}
+
+export async function claimInitialAdmin(login: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  if (hasEnvAdminConfigured()) {
+    return { ok: false, error: 'Admin allaqachon muhit o‘zgaruvchilari orqali sozlangan' };
+  }
+  if (await getClaimedAdmin()) {
+    return { ok: false, error: 'Admin hisobi allaqachon yaratilgan' };
+  }
+  const cleanLogin = login.trim();
+  if (cleanLogin.length < 3 || password.length < 6) {
+    return { ok: false, error: 'Login kamida 3 ta, parol kamida 6 ta belgidan iborat bo‘lishi kerak' };
+  }
+  const passwordHash = hashPassword(password);
+  globalForAuth.bsmiClaimedAdmin = { login: cleanLogin, passwordHash };
+  try {
+    await db.user.create({
+      data: {
+        email: cleanLogin,
+        name: 'BSMI Admin',
+        passwordHash,
+        role: 'SUPER_ADMIN',
+      },
+    });
+  } catch {
+    // Keep in-memory claimed admin if DB insert fails
+  }
+  return { ok: true };
+}
+
+export async function verifyAdminCredentials(login: string, password: string): Promise<{ ok: boolean; login?: string; error?: string }> {
+  const cleanLogin = login.trim();
+  const envLogin = process.env.ADMIN_LOGIN;
+  const envPassword = process.env.ADMIN_PASSWORD;
+
+  if (envLogin && envPassword) {
+    if (safeEqualText(cleanLogin, envLogin) && safeEqualText(password, envPassword)) {
+      return { ok: true, login: envLogin };
+    }
+    return { ok: false, error: 'Login yoki parol noto‘g‘ri' };
+  }
+
+  const claimed = await getClaimedAdmin();
+  if (!claimed) {
+    return { ok: false, error: 'Admin hisobi hali sozlanmagan' };
+  }
+
+  if (safeEqualText(cleanLogin, claimed.login) && verifyPasswordHash(password, claimed.passwordHash)) {
+    return { ok: true, login: claimed.login };
+  }
+  return { ok: false, error: 'Login yoki parol noto‘g‘ri' };
+}
+
+export function signSessionToken(login: string): string {
+  const secret = getAuthSecret();
+  const sig = createHmac('sha256', secret).update(login).digest('hex');
+  return `${Buffer.from(login, 'utf8').toString('base64url')}.${sig}`;
+}
+
+export function verifySessionToken(token: string | undefined | null): string | null {
+  if (!token) return null;
+  const dotIdx = token.lastIndexOf('.');
+  if (dotIdx <= 0) return null;
+  const encodedLogin = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!encodedLogin || !sig) return null;
+
+  let login: string;
+  try {
+    login = Buffer.from(encodedLogin, 'base64url').toString('utf8');
+  } catch {
+    return null;
+  }
+  if (!login) return null;
+
+  const expectedSig = createHmac('sha256', getAuthSecret()).update(login).digest('hex');
+  if (!safeEqualText(sig, expectedSig)) return null;
+
+  if (process.env.ADMIN_LOGIN && !safeEqualText(login, process.env.ADMIN_LOGIN)) {
+    return null;
+  }
+  return login;
+}
+
+export function extractSessionCookie(request: Request): string | null {
+  const raw = request.headers.get('cookie');
+  if (!raw) return null;
+  const match = raw.match(/(?:^|;\s*)bsmi_admin_session=([^;]+)/);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+export function isAdminRequest(request: Request): boolean {
+  const token = extractSessionCookie(request);
+  return verifySessionToken(token) !== null;
+}
+
+export function verifyAdminMutation(request: Request): boolean {
+  if (!isAdminRequest(request)) return false;
+  const xRequestedWith = request.headers.get('x-requested-with');
+  if (xRequestedWith === 'XMLHttpRequest') return true;
+  const origin = request.headers.get('origin');
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  if (origin && host) {
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function buildSessionCookieHeader(request: Request, token: string, maxAgeSeconds = 60 * 60 * 8): string {
+  const forwardedProto = request.headers.get('x-forwarded-proto');
+  const isHttps = forwardedProto === 'https' || request.url.startsWith('https://') || process.env.NODE_ENV === 'production';
+  const encoded = encodeURIComponent(token);
+  if (isHttps) {
+    return `${ADMIN_SESSION_COOKIE}=${encoded}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`;
+  }
+  return `${ADMIN_SESSION_COOKIE}=${encoded}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax`;
+}
+
+export function buildClearSessionCookieHeader(request: Request): string {
+  const forwardedProto = request.headers.get('x-forwarded-proto');
+  const isHttps = forwardedProto === 'https' || request.url.startsWith('https://') || process.env.NODE_ENV === 'production';
+  if (isHttps) {
+    return `${ADMIN_SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=None; Partitioned`;
+  }
+  return `${ADMIN_SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax`;
+}
+
+export const PARTICIPANT_SESSION_COOKIE = 'bsmi_participant_session';
+
+export function hasSameOriginOrRequestedWith(request: Request): boolean {
+  if (request.headers.get('x-requested-with') === 'XMLHttpRequest') return true;
+  const origin = request.headers.get('origin');
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  if (origin && host) {
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function signParticipantToken(participantId: string): string {
+  const sig = createHmac('sha256', getAuthSecret()).update(`p:${participantId}`).digest('hex');
+  return `${Buffer.from(participantId, 'utf8').toString('base64url')}.${sig}`;
+}
+
+export function verifyParticipantToken(token: string | undefined | null): string | null {
+  if (!token) return null;
+  const dotIdx = token.lastIndexOf('.');
+  if (dotIdx <= 0) return null;
+  const encodedId = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!encodedId || !sig) return null;
+
+  let participantId: string;
+  try {
+    participantId = Buffer.from(encodedId, 'base64url').toString('utf8');
+  } catch {
+    return null;
+  }
+  if (!participantId) return null;
+
+  const expectedSig = createHmac('sha256', getAuthSecret()).update(`p:${participantId}`).digest('hex');
+  if (!safeEqualText(sig, expectedSig)) return null;
+  return participantId;
+}
+
+export function getParticipantIdFromRequest(request: Request): string | null {
+  const raw = request.headers.get('cookie');
+  if (!raw) return null;
+  const match = raw.match(/(?:^|;\s*)bsmi_participant_session=([^;]+)/);
+  if (!match?.[1]) return null;
+  try {
+    return verifyParticipantToken(decodeURIComponent(match[1]));
+  } catch {
+    return verifyParticipantToken(match[1]);
+  }
+}
+
+export function buildParticipantCookieHeader(request: Request, token: string, maxAgeSeconds = 60 * 60 * 24 * 30): string {
+  const forwardedProto = request.headers.get('x-forwarded-proto');
+  const isHttps = forwardedProto === 'https' || request.url.startsWith('https://') || process.env.NODE_ENV === 'production';
+  const encoded = encodeURIComponent(token);
+  if (isHttps) {
+    return `${PARTICIPANT_SESSION_COOKIE}=${encoded}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`;
+  }
+  return `${PARTICIPANT_SESSION_COOKIE}=${encoded}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax`;
+}
+
+export function buildClearParticipantCookieHeader(request: Request): string {
+  const forwardedProto = request.headers.get('x-forwarded-proto');
+  const isHttps = forwardedProto === 'https' || request.url.startsWith('https://') || process.env.NODE_ENV === 'production';
+  if (isHttps) {
+    return `${PARTICIPANT_SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=None; Partitioned`;
+  }
+  return `${PARTICIPANT_SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax`;
+}

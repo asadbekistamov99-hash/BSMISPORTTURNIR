@@ -1,4 +1,59 @@
 import { NextResponse } from 'next/server';
-import { createHmac } from 'node:crypto';
-function sessionValue(login: string) { const secret = process.env.AUTH_SECRET || 'bsmi-local-session-secret'; return `${login}.${createHmac('sha256', secret).update(login).digest('hex')}`; }
-export async function POST(request: Request) { const body = await request.json(); const login = process.env.ADMIN_LOGIN; const password = process.env.ADMIN_PASSWORD; if (!login || !password) return NextResponse.json({ error: 'Admin credentiallari sozlanmagan' }, { status: 503 }); if (body.login !== login || body.password !== password) return NextResponse.json({ error: 'Login yoki parol noto‘g‘ri' }, { status: 401 }); const response = NextResponse.json({ ok: true, redirect: '/admin' }); response.cookies.set('bsmi_admin_session', sessionValue(login), { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 60 * 60 * 8 }); return response; }
+import { db } from '@/lib/db';
+import {
+  buildSessionCookieHeader,
+  isAdminRequest,
+  isSetupRequired,
+  signSessionToken,
+  verifyAdminCredentials,
+} from '@/lib/session';
+
+export async function GET(request: Request) {
+  const authenticated = isAdminRequest(request);
+  const setupRequired = await isSetupRequired();
+  return NextResponse.json({ authenticated, setupRequired });
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const login = typeof body?.login === 'string' ? body.login : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+
+    if (!login.trim() || !password) {
+      return NextResponse.json({ error: 'Login va parolni kiriting' }, { status: 400 });
+    }
+
+    if (await isSetupRequired()) {
+      return NextResponse.json(
+        { error: 'Avval birinchi admin hisobini yarating', setupRequired: true },
+        { status: 409 },
+      );
+    }
+
+    const verified = await verifyAdminCredentials(login, password);
+    if (!verified.ok || !verified.login) {
+      return NextResponse.json({ error: verified.error || 'Login yoki parol noto‘g‘ri' }, { status: 401 });
+    }
+
+    const token = signSessionToken(verified.login);
+    try {
+      await db.auditLog.create({
+        data: {
+          action: 'ADMIN_LOGIN',
+          entityType: 'Auth',
+          entityId: verified.login,
+          metadata: { login: verified.login },
+        },
+      });
+    } catch {
+      // Ignore audit log failures
+    }
+
+    const response = NextResponse.json({ ok: true, redirect: '/admin' });
+    response.headers.set('Set-Cookie', buildSessionCookieHeader(request, token));
+    return response;
+  } catch {
+    return NextResponse.json({ error: 'Kirishda xatolik yuz berdi' }, { status: 400 });
+  }
+}
