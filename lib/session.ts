@@ -1,0 +1,2 @@
+import { createHmac } from 'node:crypto';
+export function isAdminRequest(request: Request) { const login=process.env.ADMIN_LOGIN; const secret=process.env.AUTH_SECRET; const cookie=request.headers.get('cookie')?.match(/(?:^|;\s*)bsmi_admin_session=([^;]+)/)?.[1]; if(!login||!secret||!cookie)return false; const expected=`${login}.${createHmac('sha256',secret).update(login).digest('hex')}`; return cookie===expected; }

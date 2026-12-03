@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { isAdminRequest } from '@/lib/session';
+
+export async function GET(request: Request) { if (!isAdminRequest(request)) return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 }); try { const registrations = await db.registration.findMany({ include: { participant: true, tournament: true }, orderBy: { createdAt: 'desc' } }); return NextResponse.json(registrations); } catch { return NextResponse.json({ error: 'Database ulanmagan' }, { status: 503 }); } }
 
 export async function POST(request: Request) {
   const body = await request.json();
