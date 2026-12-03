@@ -1,0 +1,5 @@
+import Link from 'next/link';
+import { ArrowLeft, CheckCircle2, Trophy } from 'lucide-react';
+import { getSport } from '@/lib/sports';
+import { notFound } from 'next/navigation';
+export default function SportPage({params}:{params:{slug:string}}){const sport=getSport(params.slug);if(!sport)notFound();return <main className="sport-page"><header className="sport-detail-head"><Link href="/"><ArrowLeft size={16}/> Bosh sahifa</Link><div className={'sport-icon '+sport.icon}/></header><section className={'sport-detail '+sport.accent}><div className="eyebrow">SPORT TURI</div><h1>{sport.nameUz}</h1><p className="sport-format">{sport.format}</p><div className="sport-detail-grid"><div className="detail-panel"><h2>Musobaqa qanday ishlaydi?</h2><ul>{sport.rules.map(rule=><li key={rule}><CheckCircle2 size={16}/>{rule}</li>)}</ul></div><div className="detail-panel winner-panel"><Trophy size={27}/><h2>G‘olib aniqlash</h2><p>{sport.winner}</p><span>{sport.resultLabel} bo‘yicha hakam tasdig‘i majburiy.</span></div></div><Link className="btn gold" href="/register">Shu sportga ro‘yxatdan o‘tish</Link></section></main>}
