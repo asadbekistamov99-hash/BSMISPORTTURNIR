@@ -1,0 +1,445 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'asadbekistamov99@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidNotifPrefs(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll(['r24h', 'r12h', 'r1h', 'r5m', 'browserPush'])
+        && prefs.keys().hasOnly(['r24h', 'r12h', 'r1h', 'r5m', 'browserPush'])
+        && prefs.r24h is bool
+        && prefs.r12h is bool
+        && prefs.r1h is bool
+        && prefs.r5m is bool
+        && prefs.browserPush is bool;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'firstName', 'lastName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'firstName',
+          'lastName',
+          'faculty',
+          'course',
+          'photoURL',
+          'phone',
+          'telegram',
+          'primarySport',
+          'playerRole',
+          'jerseyNumber',
+          'bio',
+          'achievements',
+          'isPublicProfile',
+          'athleteCode',
+          'notificationPrefs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 60
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 60
+        && (!('faculty' in data) || (data.faculty is string && data.faculty.size() <= 120))
+        && (!('course' in data) || data.course == null || (data.course is int && data.course >= 1 && data.course <= 7))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('telegram' in data) || (data.telegram is string && data.telegram.size() <= 64))
+        && (!('primarySport' in data) || (data.primarySport is string && data.primarySport.size() <= 40))
+        && (!('playerRole' in data) || (data.playerRole is string && data.playerRole.size() <= 60))
+        && (!('jerseyNumber' in data) || data.jerseyNumber == null || (data.jerseyNumber is int && data.jerseyNumber >= 1 && data.jerseyNumber <= 99))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
+        && (!('achievements' in data) || isValidStringList(data.achievements, 8))
+        && (!('isPublicProfile' in data) || data.isPublicProfile is bool)
+        && (!('athleteCode' in data) || (data.athleteCode is string && data.athleteCode.size() <= 32))
+        && (!('notificationPrefs' in data) || isValidNotifPrefs(data.notificationPrefs))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'athleteCode',
+          'displayName',
+          'faculty',
+          'course',
+          'primarySport',
+          'playerRole',
+          'jerseyNumber',
+          'bio',
+          'achievements',
+          'photoURL',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.isPublic is bool
+        && data.isPublic == true
+        && (!('athleteCode' in data) || (data.athleteCode is string && data.athleteCode.size() <= 32))
+        && (!('faculty' in data) || (data.faculty is string && data.faculty.size() <= 120))
+        && (!('course' in data) || data.course == null || (data.course is int && data.course >= 1 && data.course <= 7))
+        && (!('primarySport' in data) || (data.primarySport is string && data.primarySport.size() <= 40))
+        && (!('playerRole' in data) || (data.playerRole is string && data.playerRole.size() <= 60))
+        && (!('jerseyNumber' in data) || data.jerseyNumber == null || (data.jerseyNumber is int && data.jerseyNumber >= 1 && data.jerseyNumber <= 99))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
+        && (!('achievements' in data) || isValidStringList(data.achievements, 8))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeam(data, teamId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'sportSlug',
+          'captainUid',
+          'captainName',
+          'maxMembers',
+          'memberUids',
+          'memberNames',
+          'pendingEmails',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'sportSlug',
+          'faculty',
+          'description',
+          'captainUid',
+          'captainName',
+          'maxMembers',
+          'memberUids',
+          'memberNames',
+          'pendingEmails',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == teamId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.sportSlug is string && data.sportSlug.size() >= 2 && data.sportSlug.size() <= 40
+        && (!('faculty' in data) || (data.faculty is string && data.faculty.size() <= 120))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && isValidId(data.captainUid)
+        && data.captainName is string && data.captainName.size() >= 1 && data.captainName.size() <= 120
+        && data.maxMembers is int && data.maxMembers >= 2 && data.maxMembers <= 20
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 20 && data.memberUids[0] is string
+        && data.captainUid in data.memberUids
+        && data.memberNames is list && data.memberNames.size() >= 1 && data.memberNames.size() <= 20 && data.memberNames[0] is string
+        && isValidStringList(data.pendingEmails, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamInvite(data, inviteId) {
+      return data.keys().hasAll([
+          'id',
+          'teamId',
+          'teamName',
+          'sportSlug',
+          'fromUid',
+          'fromName',
+          'toEmail',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'teamId',
+          'teamName',
+          'sportSlug',
+          'fromUid',
+          'fromName',
+          'toEmail',
+          'toName',
+          'toUid',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == inviteId
+        && isValidId(data.teamId)
+        && data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 80
+        && data.sportSlug is string && data.sportSlug.size() >= 2 && data.sportSlug.size() <= 40
+        && isValidId(data.fromUid)
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 120
+        && data.toEmail is string && data.toEmail.size() >= 3 && data.toEmail.size() <= 160
+        && (!('toName' in data) || (data.toName is string && data.toName.size() <= 120))
+        && (!('toUid' in data) || (data.toUid is string && data.toUid.size() <= 128))
+        && data.status in ['PENDING', 'ACCEPTED', 'DECLINED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'firstName',
+              'lastName',
+              'faculty',
+              'course',
+              'photoURL',
+              'phone',
+              'telegram',
+              'primarySport',
+              'playerRole',
+              'jerseyNumber',
+              'bio',
+              'achievements',
+              'isPublicProfile',
+              'athleteCode',
+              'notificationPrefs',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || (resource != null && existing().isPublic == true));
+      allow list: if existing().isPublic == true || isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly([
+            'athleteCode',
+            'displayName',
+            'faculty',
+            'course',
+            'primarySport',
+            'playerRole',
+            'jerseyNumber',
+            'bio',
+            'achievements',
+            'photoURL',
+            'isPublic',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId)
+        && isVerifiedUser()
+        && (isAdmin() || (resource != null && (request.auth.uid in existing().memberUids || existing().captainUid == request.auth.uid)));
+      allow list: if isVerifiedUser()
+        && (request.auth.uid in existing().memberUids || existing().captainUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(teamId)
+        && isVerifiedUser()
+        && isValidTeam(incoming(), teamId)
+        && incoming().captainUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(teamId)
+        && isVerifiedUser()
+        && isValidTeam(incoming(), teamId)
+        && incoming().id == existing().id
+        && incoming().captainUid == existing().captainUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().captainUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'sportSlug',
+              'faculty',
+              'description',
+              'maxMembers',
+              'memberUids',
+              'memberNames',
+              'pendingEmails',
+              'updatedAt'
+            ])
+          )
+          || (
+            request.auth.token.email in existing().pendingEmails
+            && !(request.auth.uid in existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberNames.size() == existing().memberNames.size() + 1
+            && incoming().memberUids.size() <= existing().maxMembers
+            && !(request.auth.token.email in incoming().pendingEmails)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids',
+              'memberNames',
+              'pendingEmails',
+              'updatedAt'
+            ])
+          )
+          || (
+            request.auth.uid in existing().memberUids
+            && existing().captainUid != request.auth.uid
+            && !(request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && incoming().memberNames.size() == existing().memberNames.size() - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids',
+              'memberNames',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(teamId)
+        && isVerifiedUser()
+        && (existing().captainUid == request.auth.uid || isAdmin());
+    }
+
+    match /teamInvites/{inviteId} {
+      allow get: if isValidId(inviteId)
+        && isVerifiedUser()
+        && (
+          isAdmin()
+          || (
+            resource != null && (
+              existing().fromUid == request.auth.uid
+              || existing().toUid == request.auth.uid
+              || existing().toEmail == request.auth.token.email
+            )
+          )
+        );
+      allow list: if isVerifiedUser()
+        && (
+          existing().fromUid == request.auth.uid
+          || existing().toUid == request.auth.uid
+          || existing().toEmail == request.auth.token.email
+          || isAdmin()
+        );
+
+      allow create: if isValidId(inviteId)
+        && isVerifiedUser()
+        && isValidTeamInvite(incoming(), inviteId)
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'PENDING'
+        && exists(/databases/$(database)/documents/teams/$(incoming().teamId))
+        && get(/databases/$(database)/documents/teams/$(incoming().teamId)).data.captainUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(inviteId)
+        && isVerifiedUser()
+        && isValidTeamInvite(incoming(), inviteId)
+        && incoming().id == existing().id
+        && incoming().teamId == existing().teamId
+        && incoming().fromUid == existing().fromUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().status == 'PENDING'
+            && (existing().toUid == request.auth.uid || existing().toEmail == request.auth.token.email)
+            && incoming().status in ['ACCEPTED', 'DECLINED']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'toUid', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(inviteId)
+        && isVerifiedUser()
+        && (
+          existing().fromUid == request.auth.uid
+          || existing().toEmail == request.auth.token.email
+          || isAdmin()
+        );
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(userId) && isBootstrappedAdmin();
+    }
+  }
+}

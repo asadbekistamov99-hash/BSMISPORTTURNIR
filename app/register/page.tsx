@@ -1,8 +1,23 @@
 'use client';
+
 import { FormEvent, useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, UserPlus } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, LogOut, UserPlus } from 'lucide-react';
+import { useFirebaseAuth } from '@/components/FirebaseAuthProvider';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
+
 type Tournament = { id: string; name: string; sport: { nameUz: string } };
+
 export default function RegisterPage() {
+  const {
+    firebaseUser,
+    firestoreProfile,
+    authBusy,
+    authError,
+    signInWithGoogleAccount,
+    signOutGoogleAccount,
+    syncProfileToFirestore,
+  } = useFirebaseAuth();
+
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [form, setForm] = useState({
     tournamentId: '',
@@ -36,8 +51,34 @@ export default function RegisterPage() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!firestoreProfile && !firebaseUser) return;
+    const displayParts = (firebaseUser?.displayName || '').trim().split(/\s+/);
+    setForm((f) => ({
+      ...f,
+      firstName: f.firstName || firestoreProfile?.firstName || displayParts[0] || '',
+      lastName: f.lastName || firestoreProfile?.lastName || displayParts.slice(1).join(' ') || '',
+      faculty: f.faculty || firestoreProfile?.faculty || '',
+      course: f.course || (firestoreProfile?.course ? String(firestoreProfile.course) : ''),
+    }));
+  }, [firebaseUser, firestoreProfile]);
+
   function update(k: string, v: string | boolean) {
     setForm((f) => ({ ...f, [k]: v }));
+  }
+
+  async function handleGoogleFill() {
+    setError('');
+    const result = await signInWithGoogleAccount();
+    if (result?.profile) {
+      setForm((f) => ({
+        ...f,
+        firstName: result.profile?.firstName || f.firstName,
+        lastName: result.profile?.lastName || f.lastName,
+        faculty: result.profile?.faculty || f.faculty,
+        course: result.profile?.course ? String(result.profile.course) : f.course,
+      }));
+    }
   }
 
   async function submit(e: FormEvent) {
@@ -47,18 +88,27 @@ export default function RegisterPage() {
     if (!form.tournamentId) return setError('Iltimos, avval turnirni tanlang.');
     if (!form.firstName.trim() || !form.lastName.trim()) return setError('Ism va familiyani kiriting.');
     if (!form.consent) return setError('Shaxsiy ma’lumotlarni qayta ishlashga rozilik bering.');
+    const courseNum = form.course ? Number(form.course) : undefined;
     const r = await fetch('/api/registrations', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
-      body: JSON.stringify({ ...form, course: form.course ? Number(form.course) : undefined }),
+      body: JSON.stringify({ ...form, course: courseNum }),
     });
     const data = await r.json();
     if (!r.ok) {
       setError(data.error || 'Ro‘yxatdan o‘tishda xatolik');
       return;
+    }
+    if (firebaseUser) {
+      await syncProfileToFirestore({
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        faculty: form.faculty.trim(),
+        course: courseNum ?? null,
+      });
     }
     setStatus(`Ariza qabul qilindi: ${data.id}`);
     setForm((f) => ({ ...f, tournamentId: '', consent: false }));
@@ -67,14 +117,47 @@ export default function RegisterPage() {
   return (
     <main className="login-page register-page">
       <form className="modal register-form" onSubmit={submit} noValidate>
-        <a className="back-link" href="/">
-          <ArrowLeft size={15} /> Bosh sahifa
-        </a>
+        <div className="register-top-links">
+          <a className="back-link" href="/">
+            <ArrowLeft size={15} /> Bosh sahifa
+          </a>
+          <a className="back-link" href="/profile">
+            Sportchi kabineti
+          </a>
+        </div>
         <UserPlus size={32} className="gold-text" />
         <h1>
           Turnirga <em>ro‘yxatdan o‘tish</em>
         </h1>
         <p className="muted">Ma’lumotlaringizni kiriting. Admin tasdiqlaganidan keyin qur’aga qo‘shilasiz.</p>
+
+        {firebaseUser ? (
+          <div className="google-user-banner">
+            {firebaseUser.photoURL && (
+              <img
+                src={firebaseUser.photoURL}
+                alt={firebaseUser.displayName || 'Google'}
+                className="profile-avatar-img"
+                referrerPolicy="no-referrer"
+              />
+            )}
+            <span>Google hisob: {firebaseUser.email}</span>
+            <button type="button" className="icon-btn" onClick={signOutGoogleAccount} title="Chiqish">
+              <LogOut size={15} />
+            </button>
+          </div>
+        ) : (
+          <div className="google-auth-box">
+            <GoogleSignInButton
+              onClick={handleGoogleFill}
+              busy={authBusy}
+              variant="outline"
+              label="Google bilan tezkor kirish"
+            />
+            {authError && <p className="login-error">{authError}</p>}
+          </div>
+        )}
+
         <select value={form.tournamentId} onChange={(e) => update('tournamentId', e.target.value)}>
           <option value="">{tournaments.length ? 'Turnirni tanlang' : 'Ochiq turnirlar topilmadi'}</option>
           {tournaments.map((t) => (

@@ -1,6 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { makeBracket } from './bracket';
+import {
+  buildProjectedRounds,
+  createInitialBracket,
+  makeBracket,
+  simulateCurrentRound,
+} from './bracket';
+
 describe('single elimination bracket', () => {
-  it('pads non-power-of-two participants with byes', () => { const slots = makeBracket(['a','b','c','d','e']); expect(slots).toHaveLength(4); expect(slots.flatMap((s) => [s.a,s.b]).filter(Boolean)).toHaveLength(5); });
+  it('pads non-power-of-two participants with byes', () => {
+    const slots = makeBracket(['a', 'b', 'c', 'd', 'e']);
+    expect(slots).toHaveLength(4);
+    expect(slots.flatMap((s) => [s.a, s.b]).filter(Boolean)).toHaveLength(5);
+  });
+
   it('returns no bracket for empty input', () => expect(makeBracket([])).toEqual([]));
+
+  it('builds projected 36/1 -> 18/1 -> 9/1 -> 5/1 -> 3/1 -> 2/1 chain and advances to champion', () => {
+    const projected = buildProjectedRounds(null, 36);
+    expect(projected.map((r) => r.entryCount)).toEqual([36, 18, 9, 5, 3, 2]);
+    expect(projected[0].label).toContain('36/1');
+    expect(projected[1].label).toContain('18/1');
+
+    const names = Array.from({ length: 36 }, (_, i) => `Jamoa-${i + 1}`);
+    let bracket = createInitialBracket(names);
+    for (let step = 0; step < 6; step++) {
+      bracket = simulateCurrentRound(bracket);
+    }
+    expect(bracket.champion).toBeTruthy();
+    expect(bracket.rounds.map((r) => r.entryCount)).toEqual([36, 18, 9, 5, 3, 2]);
+  });
 });
+

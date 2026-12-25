@@ -1,17 +1,36 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { canAccessSport } from '@/lib/admin-team';
 import { pushNotification } from '@/lib/notifications';
-import { verifyAdminMutation } from '@/lib/session';
+import { authorizeAdminAction } from '@/lib/session';
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
-  if (!verifyAdminMutation(request)) {
-    return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
+  const auth = await authorizeAdminAction(request, 'reviewRegistrations');
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   try {
     const body = await request.json();
     if (!['APPROVED', 'REJECTED', 'NEEDS_CORRECTION'].includes(body.status)) {
       return NextResponse.json({ error: 'Noto‘g‘ri status' }, { status: 400 });
     }
+
+    const existing = await db.registration.findUnique({
+      where: { id: params.id },
+      include: { tournament: { include: { sport: true } } },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: 'Ro‘yxatdan o‘tish topilmadi' }, { status: 404 });
+    }
+
+    const sportSlug = (existing as any).tournament?.sport?.slug || (existing as any).tournament?.sportId;
+    if (!canAccessSport(auth.actor, sportSlug)) {
+      return NextResponse.json(
+        { error: 'Siz faqat o‘zingizga biriktirilgan sport turlari arizalarini ko‘rib chiqa olasiz' },
+        { status: 403 },
+      );
+    }
+
     const registration = await db.registration.update({
       where: { id: params.id },
       data: { status: body.status },
@@ -37,7 +56,11 @@ export async function POST(request: Request, { params }: { params: { id: string 
           action: `REGISTRATION_${body.status}`,
           entityType: 'Registration',
           entityId: params.id,
-          metadata: { status: body.status },
+          metadata: {
+            actorLogin: auth.actor.login,
+            actorRole: auth.actor.role,
+            status: body.status,
+          },
         },
       });
     } catch {

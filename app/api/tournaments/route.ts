@@ -1,23 +1,53 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import type { TournamentBracket } from '@/lib/bracket';
 import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
-import { verifyAdminMutation } from '@/lib/session';
+import { canAccessSport } from '@/lib/admin-team';
+import { authorizeAdminAction } from '@/lib/session';
 
-export async function GET() {
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
   try {
+    const url = new URL(request.url);
+    const sportSlug = url.searchParams.get('sport')?.trim();
+
     const tournaments = await db.tournament.findMany({
       include: { sport: true },
       orderBy: { createdAt: 'desc' },
     });
-    return NextResponse.json(tournaments);
+
+    const filtered = sportSlug
+      ? tournaments.filter((t: any) => t.sport?.slug === sportSlug || t.sportId === sportSlug)
+      : tournaments;
+
+    const approvedRegs = await db.registration.findMany({
+      where: { status: 'APPROVED' },
+    });
+    const countsByTournament = new Map<string, number>();
+    for (const reg of approvedRegs) {
+      countsByTournament.set(reg.tournamentId, (countsByTournament.get(reg.tournamentId) ?? 0) + 1);
+    }
+
+    const enriched = filtered.map((t: any) => {
+      const bracket = (t.rules as any)?.bracket as TournamentBracket | undefined;
+      return {
+        ...t,
+        approvedCount: countsByTournament.get(t.id) ?? 0,
+        bracket: bracket ?? null,
+      };
+    });
+
+    return NextResponse.json(enriched);
   } catch {
     return NextResponse.json({ error: 'Database ulanmagan' }, { status: 503 });
   }
 }
 
 export async function POST(request: Request) {
-  if (!verifyAdminMutation(request)) {
-    return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
+  const auth = await authorizeAdminAction(request, 'manageTournaments');
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   try {
     const body = await request.json();
@@ -25,7 +55,9 @@ export async function POST(request: Request) {
     const sportKey = typeof body?.sportId === 'string' ? body.sportId.trim() : '';
     const status =
       typeof body?.status === 'string' &&
-      ['DRAFT', 'REGISTRATION_OPEN', 'REGISTRATION_CLOSED', 'IN_PROGRESS', 'COMPLETED'].includes(body.status)
+      ['DRAFT', 'REGISTRATION_OPEN', 'REGISTRATION_CLOSED', 'DRAW_READY', 'IN_PROGRESS', 'COMPLETED'].includes(
+        body.status,
+      )
         ? body.status
         : 'REGISTRATION_OPEN';
 
@@ -39,6 +71,13 @@ export async function POST(request: Request) {
 
     if (!sport) {
       return NextResponse.json({ error: 'Sport turi topilmadi' }, { status: 400 });
+    }
+
+    if (!canAccessSport(auth.actor, sport.slug)) {
+      return NextResponse.json(
+        { error: 'Siz faqat o‘zingizga biriktirilgan sport turlari bo‘yicha turnir yarata olasiz' },
+        { status: 403 },
+      );
     }
 
     const tournament = await db.tournament.create({
@@ -55,7 +94,7 @@ export async function POST(request: Request) {
       category: 'STATUS',
       title: `Yangi turnir: ${tournament.name}`,
       message: `${sport.nameUz} bo‘yicha turnir yaratildi (${getStatusLabelUz(status)}).`,
-      href: status === 'REGISTRATION_OPEN' ? '/register' : '#matches',
+      href: `/sports/${sport.slug}`,
     });
 
     try {
@@ -64,7 +103,13 @@ export async function POST(request: Request) {
           action: 'TOURNAMENT_CREATED',
           entityType: 'Tournament',
           entityId: tournament.id,
-          metadata: { name: tournament.name, sport: sport.nameUz, status },
+          metadata: {
+            actorLogin: auth.actor.login,
+            actorRole: auth.actor.role,
+            name: tournament.name,
+            sport: sport.nameUz,
+            status,
+          },
         },
       });
     } catch {

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { canAccessSport } from '@/lib/admin-team';
 import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
-import { verifyAdminMutation } from '@/lib/session';
+import { authorizeAdminAction } from '@/lib/session';
 
 const ALLOWED_STATUSES = [
   'DRAFT',
@@ -17,8 +18,9 @@ const ALLOWED_STATUSES = [
 ];
 
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
-  if (!verifyAdminMutation(request)) {
-    return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
+  const auth = await authorizeAdminAction(request, 'manageTournaments');
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   try {
     const body = await request.json();
@@ -26,6 +28,23 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     if (!ALLOWED_STATUSES.includes(status)) {
       return NextResponse.json({ error: 'Noto‘g‘ri turnir holati' }, { status: 400 });
     }
+
+    const existing = await db.tournament.findUnique({
+      where: { id: params.id },
+      include: { sport: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: 'Turnir topilmadi' }, { status: 404 });
+    }
+
+    const sportSlug = (existing as any).sport?.slug || existing.sportId;
+    if (!canAccessSport(auth.actor, sportSlug)) {
+      return NextResponse.json(
+        { error: 'Siz faqat o‘zingizga biriktirilgan sport turlarini boshqara olasiz' },
+        { status: 403 },
+      );
+    }
+
     const updated = await db.tournament.update({
       where: { id: params.id },
       data: { status: status as any },
@@ -42,7 +61,11 @@ export async function PATCH(request: Request, { params }: { params: { id: string
           action: 'TOURNAMENT_STATUS_UPDATED',
           entityType: 'Tournament',
           entityId: params.id,
-          metadata: { status },
+          metadata: {
+            actorLogin: auth.actor.login,
+            actorRole: auth.actor.role,
+            status,
+          },
         },
       });
     } catch {

@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { generateGuestEntriesForSport } from './guest-seeds';
 import { sportRules } from './sports';
 
 type RecordItem = Record<string, any>;
@@ -13,20 +14,47 @@ function createMockPrisma(): PrismaClient {
     isTeam: s.isTeam,
   }));
 
-  const tournaments: RecordItem[] = [
-    {
-      id: 'bsmi-futbol-ligasi-2025',
-      name: 'BSMI FUTBOL LIGASI',
-      sportId: 'futbol',
-      status: 'REGISTRATION_OPEN',
-      rules: {},
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
-  const users: RecordItem[] = [];
+  const tournaments: RecordItem[] = [];
   const participants: RecordItem[] = [];
   const registrations: RecordItem[] = [];
+
+  sportRules.forEach((sport, sIdx) => {
+    const tournamentId = `bsmi-${sport.slug}-2025`;
+    tournaments.push({
+      id: tournamentId,
+      name: `BSMI ${sport.nameUz.toUpperCase()} KUBOGI`,
+      sportId: sport.slug,
+      status: 'DRAW_READY',
+      rules: {},
+      createdAt: new Date(now.getTime() - (sportRules.length - sIdx) * 60_000),
+      updatedAt: now,
+    });
+
+    const entries = generateGuestEntriesForSport(sport.slug, sport.isTeam, 36);
+    entries.forEach((entry, pIdx) => {
+      const participantId = `guest-${sport.slug}-${pIdx + 1}`;
+      participants.push({
+        id: participantId,
+        userId: null,
+        firstName: entry.firstName,
+        lastName: entry.lastName,
+        faculty: entry.faculty,
+        course: entry.course,
+        consentAt: now,
+        createdAt: new Date(now.getTime() - (36 - pIdx) * 1_000),
+      });
+      registrations.push({
+        id: `reg-${sport.slug}-${pIdx + 1}`,
+        tournamentId,
+        participantId,
+        status: 'APPROVED',
+        createdAt: new Date(now.getTime() - (36 - pIdx) * 1_000),
+        updatedAt: now,
+      });
+    });
+  });
+
+  const users: RecordItem[] = [];
   const drawSessions: RecordItem[] = [];
   const drawEvents: RecordItem[] = [];
   const auditLogs: RecordItem[] = [];
@@ -49,6 +77,8 @@ function createMockPrisma(): PrismaClient {
       }
       if (args?.orderBy?.createdAt === 'desc') {
         items.sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+      } else if (args?.orderBy?.createdAt === 'asc') {
+        items.sort((a, b) => new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime());
       } else if (args?.orderBy?.sequence === 'asc') {
         items.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
       }
@@ -97,7 +127,7 @@ function createMockPrisma(): PrismaClient {
       );
       if (idx === -1) throw new Error('Record not found');
       store[idx] = { ...store[idx], ...(args?.data ?? {}), updatedAt: new Date() };
-      return store[idx];
+      return relations && args?.include ? relations(store[idx], args.include) : store[idx];
     },
     upsert: async (args: RecordItem) => {
       const idx = store.findIndex((item) =>
@@ -198,30 +228,57 @@ function isDbConnectionError(err: unknown): boolean {
   );
 }
 
+const globalForPrisma = globalThis as unknown as {
+  prisma?: PrismaClient;
+  useMockOnly?: boolean;
+  dbVerified?: boolean;
+};
+
+async function withFastDbTimeout<T>(promise: Promise<T>, skipTimeout: boolean): Promise<T> {
+  if (skipTimeout) return promise;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error('Database connection timeout');
+          (err as any).code = 'P1001';
+          reject(err);
+        }, 900);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function createResilientDb(): PrismaClient {
   const databaseUrl = process.env.PRISMA_DATABASE_URL || process.env.POSTGRES_URL || process.env.DATABASE_URL;
   const mock = createMockPrisma();
-  if (!databaseUrl) return mock;
+  if (!databaseUrl || globalForPrisma.useMockOnly) return mock;
 
   let real: PrismaClient | null = null;
-  let useMockOnly = false;
   try {
     real = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
   } catch {
+    globalForPrisma.useMockOnly = true;
     return mock;
   }
 
   return new Proxy(real as any, {
     get(target, prop: string) {
-      if (useMockOnly) return (mock as any)[prop];
+      if (globalForPrisma.useMockOnly) return (mock as any)[prop];
       if (prop === '$transaction') {
         return async (fn: (tx: any) => Promise<any>) => {
-          if (useMockOnly) return (mock as any).$transaction(fn);
+          if (globalForPrisma.useMockOnly) return (mock as any).$transaction(fn);
           try {
-            return await target.$transaction(fn);
+            const out = await withFastDbTimeout(target.$transaction(fn), Boolean(globalForPrisma.dbVerified));
+            globalForPrisma.dbVerified = true;
+            return out;
           } catch (err) {
             if (isDbConnectionError(err)) {
-              useMockOnly = true;
+              globalForPrisma.useMockOnly = true;
               return (mock as any).$transaction(fn);
             }
             throw err;
@@ -231,11 +288,14 @@ function createResilientDb(): PrismaClient {
       const val = target[prop];
       if (typeof val === 'function') {
         return async (...args: any[]) => {
+          if (globalForPrisma.useMockOnly) return (mock as any)[prop](...args);
           try {
-            return await val.apply(target, args);
+            const out = await withFastDbTimeout(val.apply(target, args), Boolean(globalForPrisma.dbVerified));
+            globalForPrisma.dbVerified = true;
+            return out;
           } catch (err) {
             if (isDbConnectionError(err)) {
-              useMockOnly = true;
+              globalForPrisma.useMockOnly = true;
               return (mock as any)[prop](...args);
             }
             throw err;
@@ -248,12 +308,14 @@ function createResilientDb(): PrismaClient {
             const fn = modelTarget[methodName];
             if (typeof fn !== 'function') return fn;
             return async (...args: any[]) => {
-              if (useMockOnly) return (mock as any)[prop][methodName](...args);
+              if (globalForPrisma.useMockOnly) return (mock as any)[prop][methodName](...args);
               try {
-                return await fn.apply(modelTarget, args);
+                const out = await withFastDbTimeout(fn.apply(modelTarget, args), Boolean(globalForPrisma.dbVerified));
+                globalForPrisma.dbVerified = true;
+                return out;
               } catch (err) {
                 if (isDbConnectionError(err)) {
-                  useMockOnly = true;
+                  globalForPrisma.useMockOnly = true;
                   return (mock as any)[prop][methodName](...args);
                 }
                 throw err;
@@ -267,6 +329,6 @@ function createResilientDb(): PrismaClient {
   }) as PrismaClient;
 }
 
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 export const db = globalForPrisma.prisma ?? createResilientDb();
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db;
+

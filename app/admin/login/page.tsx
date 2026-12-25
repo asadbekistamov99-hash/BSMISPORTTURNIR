@@ -90,14 +90,14 @@ export default function AdminLoginPage() {
           {checking
             ? 'Tekshirilmoqda...'
             : setupRequired
-              ? 'Birinchi marta kirish: boshqaruv paneli uchun login va parol yarating.'
-              : 'Himoyalangan BSMI Sport Turnir boshqaruv paneli.'}
+              ? 'Birinchi marta kirish: Bosh admin uchun login va parol yarating.'
+              : 'Bosh admin, yordamchi admin, hakam, hisobotchi va koordinatorlar uchun himoyalangan kirish.'}
         </p>
 
         <input
           value={login}
           onChange={(e) => setLogin(e.target.value)}
-          placeholder="Admin logini"
+          placeholder="Admin yoki xodim logini"
           autoComplete="username"
           disabled={checking || submitting}
         />

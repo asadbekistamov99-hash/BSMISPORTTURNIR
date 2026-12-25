@@ -1,6 +1,19 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { db } from './db';
 
+import {
+  canAccessSport,
+  DEFAULT_ROLE_PERMISSIONS,
+  findAdminStaffByLogin,
+  hasPermission,
+  normalizeLogin,
+  recordStaffLogin,
+  verifyStaffPasswordHash,
+  type AdminActor,
+  type AdminPermissionKey,
+  type AdminRole,
+} from './admin-team';
+
 export const ADMIN_SESSION_COOKIE = 'bsmi_admin_session';
 
 type ClaimedAdmin = {
@@ -53,6 +66,12 @@ export function hasEnvAdminConfigured(): boolean {
   return Boolean(process.env.ADMIN_LOGIN && process.env.ADMIN_PASSWORD);
 }
 
+export async function getPrimaryAdminLogin(): Promise<string | null> {
+  if (hasEnvAdminConfigured()) return process.env.ADMIN_LOGIN!.trim();
+  const claimed = await getClaimedAdmin();
+  return claimed?.login ?? null;
+}
+
 export async function getClaimedAdmin(): Promise<ClaimedAdmin | null> {
   if (hasEnvAdminConfigured()) return null;
   if (globalForAuth.bsmiClaimedAdmin) return globalForAuth.bsmiClaimedAdmin;
@@ -94,7 +113,7 @@ export async function claimInitialAdmin(login: string, password: string): Promis
     await db.user.create({
       data: {
         email: cleanLogin,
-        name: 'BSMI Admin',
+        name: 'BSMI Bosh Admin',
         passwordHash,
         role: 'SUPER_ADMIN',
       },
@@ -105,26 +124,44 @@ export async function claimInitialAdmin(login: string, password: string): Promis
   return { ok: true };
 }
 
-export async function verifyAdminCredentials(login: string, password: string): Promise<{ ok: boolean; login?: string; error?: string }> {
+export async function verifyAdminCredentials(
+  login: string,
+  password: string,
+): Promise<{ ok: boolean; login?: string; role?: AdminRole; fullName?: string; error?: string }> {
   const cleanLogin = login.trim();
   const envLogin = process.env.ADMIN_LOGIN;
   const envPassword = process.env.ADMIN_PASSWORD;
 
-  if (envLogin && envPassword) {
-    if (safeEqualText(cleanLogin, envLogin) && safeEqualText(password, envPassword)) {
-      return { ok: true, login: envLogin };
+  if (envLogin && envPassword && safeEqualText(normalizeLogin(cleanLogin), normalizeLogin(envLogin))) {
+    if (safeEqualText(password, envPassword)) {
+      return { ok: true, login: envLogin, role: 'SUPER_ADMIN', fullName: 'Bosh admin' };
     }
     return { ok: false, error: 'Login yoki parol noto‘g‘ri' };
   }
 
   const claimed = await getClaimedAdmin();
-  if (!claimed) {
-    return { ok: false, error: 'Admin hisobi hali sozlanmagan' };
+  if (claimed && safeEqualText(normalizeLogin(cleanLogin), normalizeLogin(claimed.login))) {
+    if (verifyPasswordHash(password, claimed.passwordHash)) {
+      return { ok: true, login: claimed.login, role: 'SUPER_ADMIN', fullName: 'Bosh admin' };
+    }
+    return { ok: false, error: 'Login yoki parol noto‘g‘ri' };
   }
 
-  if (safeEqualText(cleanLogin, claimed.login) && verifyPasswordHash(password, claimed.passwordHash)) {
-    return { ok: true, login: claimed.login };
+  const staff = await findAdminStaffByLogin(cleanLogin);
+  if (staff) {
+    if (!verifyStaffPasswordHash(password, staff.passwordHash)) {
+      return { ok: false, error: 'Login yoki parol noto‘g‘ri' };
+    }
+    if (staff.status !== 'ACTIVE') {
+      return {
+        ok: false,
+        error: 'Sizning admin kirishingiz vaqtincha bloklangan. Bosh adminga murojaat qiling.',
+      };
+    }
+    await recordStaffLogin(staff.login);
+    return { ok: true, login: staff.login, role: staff.role, fullName: staff.fullName };
   }
+
   return { ok: false, error: 'Login yoki parol noto‘g‘ri' };
 }
 
@@ -153,10 +190,59 @@ export function verifySessionToken(token: string | undefined | null): string | n
   const expectedSig = createHmac('sha256', getAuthSecret()).update(login).digest('hex');
   if (!safeEqualText(sig, expectedSig)) return null;
 
-  if (process.env.ADMIN_LOGIN && !safeEqualText(login, process.env.ADMIN_LOGIN)) {
-    return null;
-  }
   return login;
+}
+
+export async function getAdminActorFromToken(token: string | undefined | null): Promise<AdminActor | null> {
+  const login = verifySessionToken(token);
+  if (!login) return null;
+
+  const envLogin = process.env.ADMIN_LOGIN;
+  if (envLogin && safeEqualText(normalizeLogin(login), normalizeLogin(envLogin))) {
+    return {
+      id: 'primary-super-admin',
+      login: envLogin,
+      fullName: 'Bosh admin',
+      role: 'SUPER_ADMIN',
+      permissions: { ...DEFAULT_ROLE_PERMISSIONS.SUPER_ADMIN },
+      assignedSports: [],
+      status: 'ACTIVE',
+      isPrimarySuperAdmin: true,
+    };
+  }
+
+  const claimed = await getClaimedAdmin();
+  if (claimed && safeEqualText(normalizeLogin(login), normalizeLogin(claimed.login))) {
+    return {
+      id: 'primary-super-admin',
+      login: claimed.login,
+      fullName: 'Bosh admin',
+      role: 'SUPER_ADMIN',
+      permissions: { ...DEFAULT_ROLE_PERMISSIONS.SUPER_ADMIN },
+      assignedSports: [],
+      status: 'ACTIVE',
+      isPrimarySuperAdmin: true,
+    };
+  }
+
+  const staff = await findAdminStaffByLogin(login);
+  if (!staff || staff.status !== 'ACTIVE') return null;
+
+  return {
+    id: staff.id,
+    login: staff.login,
+    fullName: staff.fullName,
+    role: staff.role,
+    permissions: staff.permissions,
+    assignedSports: staff.assignedSports,
+    status: staff.status,
+    isPrimarySuperAdmin: false,
+  };
+}
+
+export async function getAdminActorFromRequest(request: Request): Promise<AdminActor | null> {
+  const token = extractSessionCookie(request);
+  return getAdminActorFromToken(token);
 }
 
 export function extractSessionCookie(request: Request): string | null {
@@ -171,13 +257,12 @@ export function extractSessionCookie(request: Request): string | null {
   }
 }
 
-export function isAdminRequest(request: Request): boolean {
-  const token = extractSessionCookie(request);
-  return verifySessionToken(token) !== null;
+export async function isAdminRequest(request: Request): Promise<boolean> {
+  const actor = await getAdminActorFromRequest(request);
+  return actor !== null;
 }
 
-export function verifyAdminMutation(request: Request): boolean {
-  if (!isAdminRequest(request)) return false;
+export function hasAdminCsrfHeaderOrOrigin(request: Request): boolean {
   const xRequestedWith = request.headers.get('x-requested-with');
   if (xRequestedWith === 'XMLHttpRequest') return true;
   const origin = request.headers.get('origin');
@@ -190,6 +275,37 @@ export function verifyAdminMutation(request: Request): boolean {
     }
   }
   return false;
+}
+
+export async function verifyAdminMutation(request: Request): Promise<boolean> {
+  if (!hasAdminCsrfHeaderOrOrigin(request)) return false;
+  return isAdminRequest(request);
+}
+
+export async function authorizeAdminAction(
+  request: Request,
+  permission: AdminPermissionKey,
+  options?: { sportSlug?: string | null; requireCsrf?: boolean },
+): Promise<{ ok: true; actor: AdminActor } | { ok: false; status: 401 | 403; error: string }> {
+  const requireCsrf = options?.requireCsrf ?? request.method !== 'GET';
+  if (requireCsrf && !hasAdminCsrfHeaderOrOrigin(request)) {
+    return { ok: false, status: 403, error: 'So‘rov tasdiqlanmadi (CSRF)' };
+  }
+  const actor = await getAdminActorFromRequest(request);
+  if (!actor) {
+    return { ok: false, status: 401, error: 'Admin sessiyasi talab qilinadi' };
+  }
+  if (!hasPermission(actor, permission)) {
+    return { ok: false, status: 403, error: 'Bu amal uchun sizda ruxsat mavjud emas' };
+  }
+  if (options?.sportSlug && !canAccessSport(actor, options.sportSlug)) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Siz faqat o‘zingizga biriktirilgan sport turlarida amal bajara olasiz',
+    };
+  }
+  return { ok: true, actor };
 }
 
 export function buildSessionCookieHeader(request: Request, token: string, maxAgeSeconds = 60 * 60 * 8): string {

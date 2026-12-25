@@ -1,29 +1,47 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
+  BarChart3,
   CalendarDays,
   ChevronRight,
   CircleCheck,
   ClipboardList,
+  FastForward,
   LayoutDashboard,
   LogOut,
   Menu,
   Play,
+  RotateCcw,
+  Search,
   Shield,
   Trophy,
+  UserCheck,
   Users,
 } from 'lucide-react';
-import { makeBracket } from '@/lib/bracket';
+import type { TournamentBracket } from '@/lib/bracket';
+import ChainedBracket from '@/components/ChainedBracket';
 import { sportRules } from '@/lib/sports';
+import {
+  canAccessSport,
+  getRoleLabelUz,
+  hasPermission,
+  isValidAdminRole,
+  type AdminActor,
+} from '@/lib/admin-roles';
+import AdminTeamTab from './AdminTeamTab';
+import AdminReportsTab from './AdminReportsTab';
 
 type Tournament = {
   id: string;
   name: string;
   status: string;
-  sport: { nameUz: string; slug?: string };
+  sportId?: string;
+  approvedCount?: number;
+  bracket?: TournamentBracket | null;
+  sport: { nameUz: string; slug?: string; isTeam?: boolean };
 };
 
 type Registration = {
@@ -49,28 +67,90 @@ type AuditItem = {
   action: string;
   entityType: string;
   entityId: string;
+  metadata?: Record<string, any> | null;
   createdAt: string;
 };
 
-const sections = [
-  ['dashboard', 'Boshqaruv paneli'],
-  ['tournaments', 'Turnirlar'],
-  ['registrations', 'Ro‘yxatdan o‘tishlar'],
-  ['sports', 'Sport turlari'],
-  ['matches', 'Uchrashuvlar'],
-  ['audit', 'Audit log'],
-] as const;
+type MatchDetailParticipant = {
+  id: string;
+  seed: number;
+  name: string;
+  faculty: string;
+  course: number | null;
+};
+
+type SectionKey =
+  | 'dashboard'
+  | 'tournaments'
+  | 'registrations'
+  | 'sports'
+  | 'matches'
+  | 'reports'
+  | 'team'
+  | 'audit';
+
+const ALL_SECTIONS: { id: SectionKey; label: string }[] = [
+  { id: 'dashboard', label: 'Boshqaruv paneli' },
+  { id: 'tournaments', label: 'Turnirlar' },
+  { id: 'registrations', label: 'Ro‘yxatdan o‘tishlar' },
+  { id: 'sports', label: 'Sport turlari' },
+  { id: 'matches', label: 'Uchrashuvlar' },
+  { id: 'reports', label: 'Hisobotlar' },
+  { id: 'team', label: 'Admin jamoasi' },
+  { id: 'audit', label: 'Audit log' },
+];
 
 const statusOptions = [
   ['DRAFT', 'Qoralama'],
   ['REGISTRATION_OPEN', 'Ro‘yxat ochiq'],
   ['REGISTRATION_CLOSED', 'Ro‘yxat yopiq'],
+  ['DRAW_READY', 'Qur’aga tayyor'],
   ['IN_PROGRESS', 'Jarayonda'],
   ['COMPLETED', 'Yakunlangan'],
 ] as const;
 
-export default function AdminDashboard() {
-  const [section, setSection] = useState<(typeof sections)[number][0]>('dashboard');
+const STAGE_STEPS = [36, 18, 9, 5, 3, 2, 1] as const;
+
+export default function AdminDashboard({ initialActor }: { initialActor: AdminActor }) {
+  const actor = initialActor;
+
+  const canViewDashboard = hasPermission(actor, 'viewDashboard');
+  const canManageTournaments = hasPermission(actor, 'manageTournaments');
+  const canReviewRegistrations = hasPermission(actor, 'reviewRegistrations');
+  const canRunDraw = hasPermission(actor, 'runDraw');
+  const canScoreMatches = hasPermission(actor, 'scoreMatches');
+  const canViewReports = hasPermission(actor, 'viewReports');
+  const canManageTeam = hasPermission(actor, 'manageTeam');
+  const canViewAudit = hasPermission(actor, 'viewAudit');
+
+  const visibleSections = useMemo(
+    () =>
+      ALL_SECTIONS.filter((s) => {
+        if (s.id === 'dashboard') return canViewDashboard;
+        if (s.id === 'tournaments') return canManageTournaments;
+        if (s.id === 'registrations') return canReviewRegistrations;
+        if (s.id === 'sports') return true;
+        if (s.id === 'matches') return canScoreMatches || canRunDraw;
+        if (s.id === 'reports') return canViewReports;
+        if (s.id === 'team') return canManageTeam;
+        if (s.id === 'audit') return canViewAudit;
+        return false;
+      }),
+    [
+      canViewDashboard,
+      canManageTournaments,
+      canReviewRegistrations,
+      canScoreMatches,
+      canRunDraw,
+      canViewReports,
+      canManageTeam,
+      canViewAudit,
+    ],
+  );
+
+  const defaultSection: SectionKey = visibleSections[0]?.id ?? 'sports';
+  const [section, setSection] = useState<SectionKey>(defaultSection);
+
   const [items, setItems] = useState<Tournament[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [sports, setSports] = useState<{ slug: string; nameUz: string; isTeam: boolean }[]>(sportRules);
@@ -81,22 +161,64 @@ export default function AdminDashboard() {
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [sportId, setSportId] = useState('');
-  const [drawTournamentId, setDrawTournamentId] = useState('');
+
+  const [selectedTournamentId, setSelectedTournamentId] = useState('');
+  const [activeBracket, setActiveBracket] = useState<TournamentBracket | null>(null);
+  const [activeParticipants, setActiveParticipants] = useState<MatchDetailParticipant[]>([]);
+  const [matchBusy, setMatchBusy] = useState(false);
+
+  const [regTournamentFilter, setRegTournamentFilter] = useState('ALL');
+  const [regStatusFilter, setRegStatusFilter] = useState('ALL');
+  const [regSearch, setRegSearch] = useState('');
+
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const load = () => {
+  const scopedSports = useMemo(
+    () => sports.filter((s) => canAccessSport(actor, s.slug)),
+    [sports, actor],
+  );
+
+  const scopedItems = useMemo(
+    () => items.filter((t) => canAccessSport(actor, t.sport?.slug || t.sportId)),
+    [items, actor],
+  );
+
+  const loadSelectedTournamentDetail = useCallback(async (tournamentId: string) => {
+    if (!tournamentId) return;
+    try {
+      const r = await fetch(`/api/tournaments/${tournamentId}/matches`);
+      if (!r.ok) return;
+      const data = await r.json();
+      setActiveBracket(data.bracket || null);
+      setActiveParticipants(Array.isArray(data.participants) ? data.participants : []);
+    } catch {
+      // Ignore detail fetch error
+    }
+  }, []);
+
+  const load = useCallback(() => {
     setLoading(true);
     setError('');
     Promise.all([
       fetch('/api/tournaments').then((r) => r.json()).catch(() => []),
-      fetch('/api/registrations').then((r) => (r.status === 401 ? { unauthorized: true } : r.json())).catch(() => []),
+      canReviewRegistrations
+        ? fetch('/api/registrations')
+            .then((r) => (r.status === 401 ? { unauthorized: true } : r.json()))
+            .catch(() => [])
+        : Promise.resolve([]),
       fetch('/api/sports').then((r) => r.json()).catch(() => ({ sports: sportRules })),
-      fetch('/api/draw').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetch('/api/audit').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch('/api/draw')
+        .then((r) => (r.status === 401 ? { unauthorized: true } : r.ok ? r.json() : []))
+        .catch(() => []),
+      canViewAudit
+        ? fetch('/api/audit')
+            .then((r) => (r.ok ? r.json() : []))
+            .catch(() => [])
+        : Promise.resolve([]),
     ])
       .then(([t, r, s, d, a]) => {
-        if (r?.unauthorized) {
+        if (r?.unauthorized || d?.unauthorized) {
           window.location.assign('/admin/login');
           return;
         }
@@ -105,10 +227,24 @@ export default function AdminDashboard() {
         } else {
           setSports(sportRules);
         }
+        const tList: Tournament[] = Array.isArray(t) ? t : [];
+        const allowedTournaments = tList.filter((item) =>
+          canAccessSport(actor, item.sport?.slug || item.sportId),
+        );
         if (t?.error) {
           setError(t.error);
         } else {
-          setItems(Array.isArray(t) ? t : []);
+          setItems(tList);
+          setSelectedTournamentId((prev) => {
+            const targetId =
+              prev && allowedTournaments.some((x) => x.id === prev)
+                ? prev
+                : allowedTournaments[0]?.id || '';
+            if (targetId) {
+              loadSelectedTournamentDetail(targetId);
+            }
+            return targetId;
+          });
         }
         setRegistrations(Array.isArray(r) ? r : []);
         setDraws(Array.isArray(d) ? d : []);
@@ -116,9 +252,17 @@ export default function AdminDashboard() {
       })
       .catch((e) => setError(e.message || 'Ma’lumotlarni yuklashda xatolik'))
       .finally(() => setLoading(false));
-  };
+  }, [actor, canReviewRegistrations, canViewAudit, loadSelectedTournamentDetail]);
 
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (selectedTournamentId) {
+      loadSelectedTournamentDetail(selectedTournamentId);
+    }
+  }, [selectedTournamentId, loadSelectedTournamentDetail]);
 
   const create = async (e?: FormEvent) => {
     if (e) e.preventDefault();
@@ -185,25 +329,57 @@ export default function AdminDashboard() {
   };
 
   const runDraw = async () => {
-    if (!drawTournamentId) return;
+    if (!selectedTournamentId) return;
     setError('');
     setNotice('');
-    const r = await fetch('/api/draw', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: JSON.stringify({ tournamentId: drawTournamentId }),
-    });
-    const data = await r.json();
-    if (!r.ok) {
-      setError(data.error || 'Qur’a o‘tkazilmadi');
-      return;
+    setMatchBusy(true);
+    try {
+      const r = await fetch('/api/draw', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ tournamentId: selectedTournamentId }),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        setError(data.error || 'Qur’a o‘tkazilmadi');
+        return;
+      }
+      setActiveBracket(data.bracket || null);
+      setNotice('Qur’a muvaffaqiyatli o‘tkazildi — 1-bosqich juftliklari tayyor!');
+      load();
+    } finally {
+      setMatchBusy(false);
     }
-    setNotice('Qur’a muvaffaqiyatli yakunlandi');
-    setDrawTournamentId('');
-    load();
+  };
+
+  const runMatchAction = async (payload: Record<string, any>, successMessage: string) => {
+    if (!selectedTournamentId) return;
+    setError('');
+    setNotice('');
+    setMatchBusy(true);
+    try {
+      const r = await fetch(`/api/tournaments/${selectedTournamentId}/matches`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        setError(data.error || 'Amal bajarilmadi');
+        return;
+      }
+      setActiveBracket(data.bracket || null);
+      setNotice(successMessage);
+      load();
+    } finally {
+      setMatchBusy(false);
+    }
   };
 
   const logout = async () => {
@@ -216,6 +392,55 @@ export default function AdminDashboard() {
 
   const pendingCount = registrations.filter((r) => r.status === 'PENDING').length;
   const approvedCount = registrations.filter((r) => r.status === 'APPROVED').length;
+  const totalBracketApproved = scopedItems.reduce((sum, t) => sum + (t.approvedCount ?? 0), 0);
+
+  const filteredRegistrations = useMemo(() => {
+    const q = regSearch.trim().toLowerCase();
+    return registrations.filter((r) => {
+      if (regTournamentFilter !== 'ALL' && r.tournamentId !== regTournamentFilter) return false;
+      if (regStatusFilter !== 'ALL' && r.status !== regStatusFilter) return false;
+      if (q) {
+        const full = `${r.participant.firstName} ${r.participant.lastName} ${r.participant.faculty || ''} ${r.tournament.name}`.toLowerCase();
+        if (!full.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [registrations, regTournamentFilter, regStatusFilter, regSearch]);
+
+  const currentRound = activeBracket?.rounds[activeBracket.rounds.length - 1];
+  const activeEntryCount = activeBracket
+    ? activeBracket.champion
+      ? 1
+      : (currentRound?.entryCount ?? activeParticipants.length)
+    : activeParticipants.length;
+
+  const sectionIcon = (id: SectionKey) => {
+    switch (id) {
+      case 'dashboard':
+        return <LayoutDashboard size={17} />;
+      case 'tournaments':
+        return <Trophy size={17} />;
+      case 'registrations':
+        return <ClipboardList size={17} />;
+      case 'sports':
+        return <Users size={17} />;
+      case 'matches':
+        return <Activity size={17} />;
+      case 'reports':
+        return <BarChart3 size={17} />;
+      case 'team':
+        return <UserCheck size={17} />;
+      case 'audit':
+        return <Shield size={17} />;
+    }
+  };
+
+  const sportScopeText =
+    actor.assignedSports.length === 0
+      ? 'Barcha sportlar'
+      : actor.assignedSports
+          .map((slug) => sports.find((s) => s.slug === slug)?.nameUz || slug)
+          .join(', ');
 
   return (
     <main className="admin-shell">
@@ -226,28 +451,27 @@ export default function AdminDashboard() {
             BSMI <b>ADMIN</b>
           </span>
         </div>
+
+        <div className="admin-actor-card">
+          <strong>{actor.fullName}</strong>
+          <small>
+            {getRoleLabelUz(actor.role)} · @{actor.login}
+          </small>
+          <span>{sportScopeText}</span>
+        </div>
+
         <div className="admin-nav">
-          {sections.map(([id, label], i) => (
+          {visibleSections.map((item) => (
             <button
               type="button"
-              className={section === id ? 'selected' : ''}
+              className={section === item.id ? 'selected' : ''}
               onClick={() => {
-                setSection(id);
+                setSection(item.id);
                 setMenu(false);
               }}
-              key={id}
+              key={item.id}
             >
-              {
-                [
-                  <LayoutDashboard size={17} key="d" />,
-                  <Trophy size={17} key="t" />,
-                  <ClipboardList size={17} key="c" />,
-                  <Users size={17} key="u" />,
-                  <Activity size={17} key="a" />,
-                  <Shield size={17} key="s" />,
-                ][i]
-              }{' '}
-              {label}
+              {sectionIcon(item.id)} {item.label}
             </button>
           ))}
           <a href="/">
@@ -268,11 +492,13 @@ export default function AdminDashboard() {
           <div>
             <div className="eyebrow">BOSHQARUV MARKAZI</div>
             <h1>
-              {sections.find((s) => s[0] === section)?.[1]} <em>•</em>
+              {ALL_SECTIONS.find((s) => s.id === section)?.label} <em>•</em>
             </h1>
-            <p className="muted">BSMI Sport Turnir ma’muriy boshqaruv tizimi.</p>
+            <p className="muted">
+              {getRoleLabelUz(actor.role)} paneli · {sportScopeText}.
+            </p>
           </div>
-          {(section === 'dashboard' || section === 'tournaments') && (
+          {canManageTournaments && (section === 'dashboard' || section === 'tournaments') && (
             <button type="button" className="btn gold" onClick={() => setShowCreate(true)}>
               + Yangi turnir
             </button>
@@ -282,21 +508,53 @@ export default function AdminDashboard() {
         {error && <div className="admin-alert error">{error}</div>}
         {notice && <div className="admin-alert success">{notice}</div>}
 
-        {section === 'dashboard' && (
+        {section === 'dashboard' && canViewDashboard && (
           <>
             <div className="admin-stats">
-              <Card icon={<Trophy />} value={String(items.length)} label="Turnirlar" />
-              <Card icon={<Users />} value={String(registrations.length)} label="Arizalar" />
+              <Card icon={<Trophy />} value={String(scopedItems.length)} label="Turnirlar" />
+              <Card
+                icon={<Users />}
+                value={String(canReviewRegistrations ? registrations.length : totalBracketApproved)}
+                label={canReviewRegistrations ? 'Arizalar' : 'Ishtirokchilar'}
+              />
               <Card icon={<CalendarDays />} value={String(draws.length)} label="Qur’a sessiyasi" />
-              <Card icon={<CircleCheck />} value={String(approvedCount)} label="Tasdiqlangan" />
+              <Card
+                icon={<CircleCheck />}
+                value={String(canReviewRegistrations ? approvedCount : totalBracketApproved)}
+                label="Tasdiqlangan"
+              />
             </div>
             <div className="admin-grid">
-              <Panel title="So‘nggi turnirlar" actionLabel="Barchasi" onAction={() => setSection('tournaments')}>
+              <Panel
+                title="Sport turnirlari"
+                actionLabel={canManageTournaments ? 'Barchasi' : undefined}
+                onAction={canManageTournaments ? () => setSection('tournaments') : undefined}
+              >
                 {loading ? (
                   <Empty text="Yuklanmoqda..." />
-                ) : items.length ? (
-                  items.map((t) => (
-                    <Row key={t.id} title={t.name} sub={t.sport?.nameUz || ''} badge={t.status} />
+                ) : scopedItems.length ? (
+                  scopedItems.map((t) => (
+                    <div className="table-row" key={t.id}>
+                      <div>
+                        <b>{t.name}</b>
+                        <small className="tabular-nums">
+                          {t.sport?.nameUz || ''} · {t.approvedCount ?? 0} ta ishtirokchi
+                        </small>
+                      </div>
+                      <span className={`status ${t.status.toLowerCase()}`}>{t.status}</span>
+                      {(canScoreMatches || canRunDraw) && (
+                        <button
+                          type="button"
+                          className="approve"
+                          onClick={() => {
+                            setSelectedTournamentId(t.id);
+                            setSection('matches');
+                          }}
+                        >
+                          Boshqarish
+                        </button>
+                      )}
+                    </div>
                   ))
                 ) : (
                   <Empty text="Turnirlar hali yaratilmagan" />
@@ -304,36 +562,60 @@ export default function AdminDashboard() {
               </Panel>
               <Panel title="Tezkor amallar">
                 <div className="quick">
-                  <button type="button" onClick={() => setShowCreate(true)}>
-                    <span>+ Yangi turnir yaratish</span>
-                    <ChevronRight size={15} />
-                  </button>
-                  <button type="button" onClick={() => setSection('registrations')}>
-                    <span>Arizalarni ko‘rib chiqish ({pendingCount} kutilmoqda)</span>
-                    <ChevronRight size={15} />
-                  </button>
-                  <button type="button" onClick={() => setSection('matches')}>
-                    <span>Qur’a va setka boshqaruvi</span>
-                    <ChevronRight size={15} />
-                  </button>
-                  <button type="button" onClick={() => setSection('audit')}>
-                    <span>Audit yozuvlarini ko‘rish ({auditLogs.length})</span>
-                    <ChevronRight size={15} />
-                  </button>
+                  {(canScoreMatches || canRunDraw) && (
+                    <button type="button" onClick={() => setSection('matches')}>
+                      <span>Qur’a va bosqichlarni boshqarish (36 → 18 → 9 → 1)</span>
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
+                  {canReviewRegistrations && (
+                    <button type="button" onClick={() => setSection('registrations')}>
+                      <span>
+                        Ro‘yxatdan o‘tganlar ({registrations.length} ta · {pendingCount} kutilmoqda)
+                      </span>
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
+                  {canManageTournaments && (
+                    <button type="button" onClick={() => setShowCreate(true)}>
+                      <span>+ Yangi turnir yaratish</span>
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
+                  {canViewReports && (
+                    <button type="button" onClick={() => setSection('reports')}>
+                      <span>Hisobotlar va CSV/JSON eksport</span>
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
+                  {canManageTeam && (
+                    <button type="button" onClick={() => setSection('team')}>
+                      <span>Admin jamoasi (Hakam, Yordamchi, Hisobotchi)</span>
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
+                  {canViewAudit && (
+                    <button type="button" onClick={() => setSection('audit')}>
+                      <span>Audit yozuvlarini ko‘rish ({auditLogs.length})</span>
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
                 </div>
               </Panel>
             </div>
           </>
         )}
 
-        {section === 'tournaments' && (
+        {section === 'tournaments' && canManageTournaments && (
           <Panel title="Barcha turnirlar" actionLabel="Yangilash" onAction={load}>
-            {items.length ? (
-              items.map((t) => (
+            {scopedItems.length ? (
+              scopedItems.map((t) => (
                 <div className="table-row" key={t.id}>
                   <div>
                     <b>{t.name}</b>
-                    <small>{t.sport?.nameUz || ''}</small>
+                    <small className="tabular-nums">
+                      {t.sport?.nameUz || ''} · {t.approvedCount ?? 0} ta tasdiqlangan
+                    </small>
                   </div>
                   <select
                     className="admin-select"
@@ -349,6 +631,18 @@ export default function AdminDashboard() {
                       <option value={t.status}>{t.status}</option>
                     )}
                   </select>
+                  {(canScoreMatches || canRunDraw) && (
+                    <button
+                      type="button"
+                      className="approve"
+                      onClick={() => {
+                        setSelectedTournamentId(t.id);
+                        setSection('matches');
+                      }}
+                    >
+                      Qur’a / Setka
+                    </button>
+                  )}
                 </div>
               ))
             ) : (
@@ -357,130 +651,368 @@ export default function AdminDashboard() {
           </Panel>
         )}
 
-        {section === 'registrations' && (
-          <Panel title="Ro‘yxatdan o‘tganlar" actionLabel="Yangilash" onAction={load}>
-            {registrations.length ? (
-              registrations.map((r) => (
-                <div className="table-row" key={r.id}>
-                  <div>
-                    <b>
-                      {r.participant.firstName} {r.participant.lastName}
-                    </b>
-                    <small>
-                      {r.tournament.name}
-                      {r.participant.faculty ? ` • ${r.participant.faculty}` : ''}
-                      {r.participant.course ? ` (${r.participant.course}-kurs)` : ''}
-                    </small>
-                  </div>
-                  <span className={`status ${r.status.toLowerCase()}`}>{r.status}</span>
-                  {r.status === 'PENDING' && (
-                    <div className="row-actions">
-                      <button type="button" className="approve" onClick={() => review(r.id, 'APPROVED')}>
-                        Tasdiqlash
-                      </button>
-                      <button type="button" className="reject" onClick={() => review(r.id, 'REJECTED')}>
-                        Rad etish
-                      </button>
+        {section === 'registrations' && canReviewRegistrations && (
+          <Panel
+            title={`Ro‘yxatdan o‘tganlar (${filteredRegistrations.length})`}
+            actionLabel="Yangilash"
+            onAction={load}
+          >
+            <div className="admin-filter-bar">
+              <div className="roster-search">
+                <Search size={14} />
+                <input
+                  type="search"
+                  value={regSearch}
+                  onChange={(e) => setRegSearch(e.target.value)}
+                  placeholder="Jamoa, ism yoki fakultet qidirish..."
+                />
+              </div>
+              <select
+                className="admin-select"
+                value={regTournamentFilter}
+                onChange={(e) => setRegTournamentFilter(e.target.value)}
+              >
+                <option value="ALL">Barcha turnirlar ({registrations.length})</option>
+                {scopedItems.map((t) => (
+                  <option value={t.id} key={t.id}>
+                    {t.name} ({t.approvedCount ?? 0})
+                  </option>
+                ))}
+              </select>
+              <select
+                className="admin-select"
+                value={regStatusFilter}
+                onChange={(e) => setRegStatusFilter(e.target.value)}
+              >
+                <option value="ALL">Barcha holatlar</option>
+                <option value="APPROVED">Tasdiqlangan</option>
+                <option value="PENDING">Kutilmoqda</option>
+                <option value="REJECTED">Rad etilgan</option>
+              </select>
+            </div>
+
+            <div className="admin-scroll-list">
+              {filteredRegistrations.length ? (
+                filteredRegistrations.map((r) => (
+                  <div className="table-row" key={r.id}>
+                    <div>
+                      <b>
+                        {r.participant.firstName} {r.participant.lastName}
+                      </b>
+                      <small>
+                        {r.tournament.name}
+                        {r.participant.faculty ? ` · ${r.participant.faculty}` : ''}
+                        {r.participant.course ? ` (${r.participant.course}-kurs)` : ''}
+                      </small>
                     </div>
-                  )}
-                </div>
-              ))
-            ) : (
-              <Empty text="Arizalar mavjud emas" />
-            )}
+                    <span className={`status ${r.status.toLowerCase()}`}>{r.status}</span>
+                    {r.status === 'PENDING' && (
+                      <div className="row-actions">
+                        <button type="button" className="approve" onClick={() => review(r.id, 'APPROVED')}>
+                          Tasdiqlash
+                        </button>
+                        <button type="button" className="reject" onClick={() => review(r.id, 'REJECTED')}>
+                          Rad etish
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <Empty text="Arizalar topilmadi" />
+              )}
+            </div>
           </Panel>
         )}
 
         {section === 'sports' && (
-          <Panel title="Sport turlari">
-            {sports.map((s) => (
-              <a className="table-row" key={s.slug} href={`/sports/${s.slug}`}>
-                <div>
-                  <b>{s.nameUz}</b>
-                  <small>{s.isTeam ? 'Jamoaviy' : 'Individual'}</small>
-                </div>
-                <span className="status">{s.slug}</span>
-                <ChevronRight size={16} />
-              </a>
-            ))}
+          <Panel title={`Sport turlari (${scopedSports.length} ta)`}>
+            {scopedSports.map((s) => {
+              const t = scopedItems.find((item) => item.sport?.slug === s.slug);
+              return (
+                <a className="table-row" key={s.slug} href={`/sports/${s.slug}`}>
+                  <div>
+                    <b>{s.nameUz}</b>
+                    <small className="tabular-nums">
+                      {s.isTeam ? 'Jamoaviy' : 'Individual'} · {t?.approvedCount ?? 36} ta tasdiqlangan
+                    </small>
+                  </div>
+                  <span className={`status ${(t?.status || 'DRAW_READY').toLowerCase()}`}>
+                    {t?.status || 'DRAW_READY'}
+                  </span>
+                  <ChevronRight size={16} />
+                </a>
+              );
+            })}
           </Panel>
         )}
 
-        {section === 'matches' && (
-          <div className="admin-grid">
-            <Panel title="Server qur’a o‘tkazish">
-              <p className="muted">
-                Kamida 2 ta tasdiqlangan ishtirokchisi bor turnirni tanlab qur’a tashlang.
-              </p>
+        {section === 'matches' && (canScoreMatches || canRunDraw) && (
+          <div className="matches-console">
+            <Panel title="Turnir qur’asi va bosqichma-bosqich boshqaruv">
               <div className="draw-launcher">
                 <select
                   className="admin-select"
-                  value={drawTournamentId}
-                  onChange={(e) => setDrawTournamentId(e.target.value)}
+                  value={selectedTournamentId}
+                  onChange={(e) => setSelectedTournamentId(e.target.value)}
                 >
-                  <option value="">Turnirni tanlang</option>
-                  {items.map((t) => {
-                    const count = registrations.filter(
-                      (r) => r.tournamentId === t.id && r.status === 'APPROVED',
-                    ).length;
-                    return (
-                      <option value={t.id} key={t.id}>
-                        {t.name} ({count} tasdiqlangan)
-                      </option>
-                    );
-                  })}
+                  {scopedItems.map((t) => (
+                    <option value={t.id} key={t.id}>
+                      {t.name} — {t.approvedCount ?? 0} ta ({t.status})
+                    </option>
+                  ))}
                 </select>
-                <button type="button" className="btn gold" disabled={!drawTournamentId} onClick={runDraw}>
-                  <Play size={15} fill="currentColor" /> Qur’ani boshlash
-                </button>
+
+                {!activeBracket ? (
+                  canRunDraw && (
+                    <button
+                      type="button"
+                      className="btn gold"
+                      disabled={!selectedTournamentId || activeParticipants.length < 2 || matchBusy}
+                      onClick={runDraw}
+                    >
+                      <Play size={15} fill="currentColor" /> Qur’ani boshlash ({activeParticipants.length} →{' '}
+                      {Math.ceil(activeParticipants.length / 2)} juftlik)
+                    </button>
+                  )
+                ) : (
+                  <>
+                    {!activeBracket.champion && canScoreMatches && (
+                      <button
+                        type="button"
+                        className="btn gold"
+                        disabled={matchBusy}
+                        onClick={() =>
+                          runMatchAction(
+                            { action: 'SIMULATE_ROUND' },
+                            'Joriy bosqich yakunlandi va keyingi bosqich tuzildi!',
+                          )
+                        }
+                      >
+                        <FastForward size={15} /> Joriy bosqichni yakunlash (Avto-natija)
+                      </button>
+                    )}
+                    {canRunDraw && (
+                      <button
+                        type="button"
+                        className="btn outline"
+                        disabled={matchBusy}
+                        onClick={() =>
+                          runMatchAction(
+                            { action: 'RESET_TOURNAMENT' },
+                            'Turnir 0-holatga qaytarildi (36 ta ishtirokchi qur’aga tayyor)',
+                          )
+                        }
+                      >
+                        <RotateCcw size={14} /> Qayta boshlash (0 holatga)
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
-            </Panel>
-            <Panel title="Yakunlangan qur’alar">
-              {draws.length ? (
-                draws.map((d) => {
-                  const names = (d.events || []).map((e) => e.pickedName);
-                  const pairs = makeBracket(names);
+
+              <div className="stage-track" aria-label="Bosqichlar tartibi">
+                {STAGE_STEPS.map((count, idx) => {
+                  const isCurrent =
+                    activeEntryCount === count || (count === 1 && Boolean(activeBracket?.champion));
+                  const isPassed = Boolean(activeBracket?.champion)
+                    ? count > 1
+                    : activeEntryCount < count;
                   return (
-                    <div className="draw-result-card" key={d.id}>
-                      <div className="draw-result-head">
-                        <b>{d.tournament?.name || d.tournamentId}</b>
-                        <span className="status">{d.status}</span>
+                    <div className="stage-node-wrap" key={count}>
+                      <div
+                        className={`stage-node tabular-nums ${
+                          isCurrent ? 'active' : isPassed ? 'passed' : ''
+                        }`}
+                      >
+                        <strong>{count === 1 ? '1' : `${count}/1`}</strong>
+                        <small>
+                          {count === 1
+                            ? 'Chempion'
+                            : count === 2
+                              ? 'Final'
+                              : `${Math.ceil(count / 2)} juft`}
+                        </small>
                       </div>
-                      <div className="bracket-mini">
-                        {pairs.map((p, idx) => (
-                          <div className="bracket-mini-pair" key={idx}>
-                            <span>{p.a || 'BYE'}</span>
-                            <em>vs</em>
-                            <span>{p.b || 'BYE'}</span>
-                          </div>
-                        ))}
-                      </div>
+                      {idx < STAGE_STEPS.length - 1 && <span className="stage-arrow">→</span>}
                     </div>
                   );
-                })
-              ) : (
-                <Empty text="Hali qur’a o‘tkazilmagan" />
-              )}
+                })}
+              </div>
             </Panel>
+
+            {activeBracket ? (
+              <>
+                {activeBracket.champion && (
+                  <div className="champion-banner">
+                    <Trophy size={24} />
+                    <div>
+                      <small>TURNIR CHEMPIONI ANIQlandi</small>
+                      <strong>{activeBracket.champion}</strong>
+                    </div>
+                  </div>
+                )}
+
+                {currentRound && !activeBracket.champion && canScoreMatches && (
+                  <Panel title={`${currentRound.label} — G‘oliblarni belgilang`}>
+                    <div className="admin-match-grid">
+                      {currentRound.matches.map((m) => (
+                        <div className="admin-match-card" key={m.id}>
+                          <div className="admin-match-head tabular-nums">
+                            <span>Uchrashuv #{m.matchNumber}</span>
+                            <span className={`status ${m.status.toLowerCase()}`}>
+                              {m.isBye ? 'BYE' : m.status === 'COMPLETED' ? 'YAKUNLANDI' : 'KUTILMOQDA'}
+                            </span>
+                          </div>
+                          <div className="admin-match-sides">
+                            <button
+                              type="button"
+                              disabled={m.isBye || !m.a || matchBusy}
+                              className={`pick-side ${m.winner === m.a ? 'picked-winner' : ''}`}
+                              onClick={() =>
+                                m.a &&
+                                runMatchAction(
+                                  { action: 'PICK_WINNER', matchId: m.id, winner: m.a },
+                                  `${m.a} g‘olib deb belgilandi`,
+                                )
+                              }
+                            >
+                              <span>{m.a || 'TBD'}</span>
+                              <b className="tabular-nums">{m.scoreA ?? 'G‘olib'}</b>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={m.isBye || !m.b || matchBusy}
+                              className={`pick-side ${m.winner === m.b ? 'picked-winner' : ''}`}
+                              onClick={() =>
+                                m.b &&
+                                runMatchAction(
+                                  { action: 'PICK_WINNER', matchId: m.id, winner: m.b },
+                                  `${m.b} g‘olib deb belgilandi`,
+                                )
+                              }
+                            >
+                              <span>{m.b || (m.isBye ? 'Avtomatik o‘tdi' : 'TBD')}</span>
+                              <b className="tabular-nums">{m.isBye ? '—' : m.scoreB ?? 'G‘olib'}</b>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </Panel>
+                )}
+
+                <Panel title="Zanjirsimon turnir setkasi (36/1 → 18/1 → 9/1 → 5/1 → 3/1 → 2/1 → 1)">
+                  <ChainedBracket
+                    bracket={activeBracket}
+                    totalEntries={activeParticipants.length || 36}
+                    onPickWinner={
+                      canScoreMatches
+                        ? (matchId, winner) =>
+                            runMatchAction(
+                              { action: 'PICK_WINNER', matchId, winner },
+                              `${winner} g‘olib deb belgilandi`,
+                            )
+                        : undefined
+                    }
+                    disabled={matchBusy || !canScoreMatches}
+                    maxHeight={640}
+                  />
+                </Panel>
+              </>
+            ) : (
+              <>
+                <Panel title="Zanjirsimon setka (36/1 → 18/1 → 9/1 → 5/1 → 3/1 → 2/1 → 1)">
+                  <ChainedBracket
+                    bracket={null}
+                    totalEntries={activeParticipants.length || 36}
+                    maxHeight={460}
+                  />
+                </Panel>
+                <Panel title={`Qur’aga tayyor ishtirokchilar (${activeParticipants.length} ta)`}>
+                  <div className="roster-grid">
+                    {activeParticipants.map((p) => (
+                      <div className="roster-item" key={p.id}>
+                        <span className="roster-seed tabular-nums">
+                          {String(p.seed).padStart(2, '0')}
+                        </span>
+                        <div className="roster-info">
+                          <b>{p.name}</b>
+                          <small>
+                            {p.faculty}
+                            {p.course ? ` · ${p.course}-kurs` : ''}
+                          </small>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </Panel>
+              </>
+            )}
           </div>
         )}
 
-        {section === 'audit' && (
+        {section === 'reports' && canViewReports && (
+          <AdminReportsTab
+            actor={actor}
+            onNotify={(msg) => {
+              setError('');
+              setNotice(msg);
+            }}
+            onError={(msg) => {
+              if (msg) setNotice('');
+              setError(msg);
+            }}
+          />
+        )}
+
+        {section === 'team' && canManageTeam && (
+          <AdminTeamTab
+            actor={actor}
+            sports={sports}
+            onNotify={(msg) => {
+              setError('');
+              setNotice(msg);
+            }}
+            onError={(msg) => {
+              if (msg) setNotice('');
+              setError(msg);
+            }}
+          />
+        )}
+
+        {section === 'audit' && canViewAudit && (
           <Panel title="Audit log" actionLabel="Yangilash" onAction={load}>
             {auditLogs.length ? (
-              auditLogs.map((log) => (
-                <div className="table-row" key={log.id}>
-                  <div>
-                    <b>{log.action}</b>
-                    <small>
-                      {log.entityType} • {log.entityId}
-                    </small>
+              auditLogs.map((log) => {
+                const actorLogin =
+                  typeof log.metadata?.actorLogin === 'string'
+                    ? log.metadata.actorLogin
+                    : typeof log.metadata?.login === 'string'
+                      ? log.metadata.login
+                      : null;
+                const actorRole = isValidAdminRole(log.metadata?.actorRole)
+                  ? getRoleLabelUz(log.metadata.actorRole)
+                  : null;
+                return (
+                  <div className="table-row" key={log.id}>
+                    <div>
+                      <b>{log.action}</b>
+                      <small>
+                        {log.entityType} · {log.entityId}
+                        {actorLogin ? ` · @${actorLogin}` : ''}
+                        {actorRole ? ` (${actorRole})` : ''}
+                      </small>
+                    </div>
+                    <span className="status tabular-nums">
+                      {(() => {
+                        const uz = new Date(new Date(log.createdAt).getTime() + 5 * 3600 * 1000);
+                        return `${String(uz.getUTCDate()).padStart(2, '0')}.${String(uz.getUTCMonth() + 1).padStart(2, '0')}.${uz.getUTCFullYear()}, ${String(uz.getUTCHours()).padStart(2, '0')}:${String(uz.getUTCMinutes()).padStart(2, '0')}`;
+                      })()}
+                    </span>
                   </div>
-                  <span className="status">
-                    {new Date(log.createdAt).toLocaleString('uz-UZ')}
-                  </span>
-                </div>
-              ))
+                );
+              })
             ) : (
               <Empty text="Audit yozuvlari hali mavjud emas" />
             )}
@@ -488,7 +1020,7 @@ export default function AdminDashboard() {
         )}
       </section>
 
-      {showCreate && (
+      {showCreate && canManageTournaments && (
         <div className="overlay">
           <form className="modal login" onSubmit={create}>
             <button type="button" className="close" onClick={() => setShowCreate(false)}>
@@ -505,7 +1037,7 @@ export default function AdminDashboard() {
             />
             <select value={sportId} onChange={(e) => setSportId(e.target.value)} required>
               <option value="">Sportni tanlang</option>
-              {sports.map((s) => (
+              {scopedSports.map((s) => (
                 <option value={s.slug} key={s.slug}>
                   {s.nameUz}
                 </option>
@@ -525,7 +1057,7 @@ function Card({ icon, value, label }: { icon: React.ReactNode; value: string; la
   return (
     <div className="admin-stat">
       <span>{icon}</span>
-      <strong>{value}</strong>
+      <strong className="tabular-nums">{value}</strong>
       <small>{label}</small>
     </div>
   );
@@ -553,19 +1085,6 @@ function Panel({
         )}
       </div>
       {children}
-    </div>
-  );
-}
-
-function Row({ title, sub, badge }: { title: string; sub: string; badge: string }) {
-  return (
-    <div className="table-row">
-      <div>
-        <b>{title}</b>
-        <small>{sub}</small>
-      </div>
-      <span className={`status ${badge.toLowerCase()}`}>{badge}</span>
-      <ChevronRight size={16} />
     </div>
   );
 }

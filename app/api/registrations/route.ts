@@ -1,22 +1,27 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { canAccessSport } from '@/lib/admin-team';
 import {
+  authorizeAdminAction,
   buildParticipantCookieHeader,
   getParticipantIdFromRequest,
-  isAdminRequest,
   signParticipantToken,
 } from '@/lib/session';
 
 export async function GET(request: Request) {
-  if (!isAdminRequest(request)) {
-    return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
+  const auth = await authorizeAdminAction(request, 'reviewRegistrations', { requireCsrf: false });
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   try {
     const registrations = await db.registration.findMany({
-      include: { participant: true, tournament: true },
+      include: { participant: true, tournament: { include: { sport: true } } },
       orderBy: { createdAt: 'desc' },
     });
-    return NextResponse.json(registrations);
+    const scoped = registrations.filter((reg: any) =>
+      canAccessSport(auth.actor, reg.tournament?.sport?.slug || reg.tournament?.sportId),
+    );
+    return NextResponse.json(scoped);
   } catch {
     return NextResponse.json({ error: 'Database ulanmagan' }, { status: 503 });
   }

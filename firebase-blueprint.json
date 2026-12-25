@@ -1,0 +1,368 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile and preferences of a Google-authenticated BSMI Sport Turnir athlete.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address (private).",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full display name from Google or user profile.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "firstName": {
+          "type": "string",
+          "description": "Athlete first name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Athlete last name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "faculty": {
+          "type": "string",
+          "description": "BSMI faculty name.",
+          "maxLength": 120
+        },
+        "course": {
+          "type": "integer",
+          "description": "Academic year from 1 to 7."
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Google profile avatar URL.",
+          "maxLength": 500
+        },
+        "phone": {
+          "type": "string",
+          "description": "Private phone number.",
+          "maxLength": 32
+        },
+        "telegram": {
+          "type": "string",
+          "description": "Private Telegram handle.",
+          "maxLength": 64
+        },
+        "primarySport": {
+          "type": "string",
+          "description": "Primary BSMI sport slug.",
+          "maxLength": 40
+        },
+        "playerRole": {
+          "type": "string",
+          "description": "Player position or specialization.",
+          "maxLength": 60
+        },
+        "jerseyNumber": {
+          "type": "integer",
+          "description": "Jersey number from 1 to 99."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short sports biography.",
+          "maxLength": 400
+        },
+        "achievements": {
+          "type": "array",
+          "description": "Up to 8 athlete achievement labels."
+        },
+        "isPublicProfile": {
+          "type": "boolean",
+          "description": "Whether the athlete card is visible to other faculties in publicProfiles."
+        },
+        "athleteCode": {
+          "type": "string",
+          "description": "BSMI accreditation code.",
+          "maxLength": 32
+        },
+        "notificationPrefs": {
+          "type": "object",
+          "description": "Reminder intervals and push notification preferences."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": ["uid", "email", "displayName", "firstName", "lastName", "createdAt", "updatedAt"]
+    },
+    "PublicAthleteProfile": {
+      "title": "PublicAthleteProfile",
+      "description": "Opt-in sanitized athlete showcase card visible across BSMI faculties (contains no private PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "faculty": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "course": {
+          "type": "integer"
+        },
+        "primarySport": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "playerRole": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "jerseyNumber": {
+          "type": "integer"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "achievements": {
+          "type": "array"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "isPublic", "createdAt", "updatedAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Student sports team managed by a captain with bounded roster and pending invites.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "sportSlug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "faculty": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "captainUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "captainName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "maxMembers": {
+          "type": "integer"
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "memberNames": {
+          "type": "array"
+        },
+        "pendingEmails": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "sportSlug",
+        "captainUid",
+        "captainName",
+        "maxMembers",
+        "memberUids",
+        "memberNames",
+        "pendingEmails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeamInvite": {
+      "title": "TeamInvite",
+      "description": "Invitation sent by a team captain to a student athlete by verified email.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "sportSlug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "toEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "toName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "toUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED", "DECLINED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "teamId",
+        "teamName",
+        "sportSlug",
+        "fromUid",
+        "fromName",
+        "toEmail",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted administrator role document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and PII keyed by Firebase Auth UID (owner or admin read/write only)."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicAthleteProfile" },
+      "description": "Opt-in public athlete cards for faculty directory and QR showcase (no email/phone/telegram)."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Student sports teams managed by captains and joined by invited members."
+    },
+    "/teamInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/TeamInvite" },
+      "description": "Team invitations between captains and invited athletes."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin lookup collection for RBAC verification."
+    }
+  }
+}

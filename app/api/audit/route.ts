@@ -1,17 +1,23 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { isAdminRequest } from '@/lib/session';
+import { authorizeAdminAction } from '@/lib/session';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  if (!isAdminRequest(request)) {
-    return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
+  const auth = await authorizeAdminAction(request, 'viewAudit', { requireCsrf: false });
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   try {
     const logs = await db.auditLog.findMany({
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      take: 140,
     });
-    return NextResponse.json(logs);
+    const visible = logs
+      .filter((log: any) => log.entityType !== 'AdminStaffConfig')
+      .slice(0, 80);
+    return NextResponse.json(visible);
   } catch {
     return NextResponse.json({ error: 'Audit log yuklanmadi' }, { status: 500 });
   }

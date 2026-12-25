@@ -25,7 +25,11 @@ export async function POST(request: Request) {
           action: 'ADMIN_SETUP',
           entityType: 'Auth',
           entityId: cleanLogin,
-          metadata: { login: cleanLogin },
+          metadata: {
+            actorLogin: cleanLogin,
+            actorRole: 'SUPER_ADMIN',
+            login: cleanLogin,
+          },
         },
       });
     } catch {

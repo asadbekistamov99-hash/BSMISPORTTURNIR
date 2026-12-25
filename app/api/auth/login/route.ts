@@ -9,7 +9,7 @@ import {
 } from '@/lib/session';
 
 export async function GET(request: Request) {
-  const authenticated = isAdminRequest(request);
+  const authenticated = await isAdminRequest(request);
   const setupRequired = await isSetupRequired();
   return NextResponse.json({ authenticated, setupRequired });
 }
@@ -43,14 +43,23 @@ export async function POST(request: Request) {
           action: 'ADMIN_LOGIN',
           entityType: 'Auth',
           entityId: verified.login,
-          metadata: { login: verified.login },
+          metadata: {
+            actorLogin: verified.login,
+            actorRole: verified.role || 'SUPER_ADMIN',
+            fullName: verified.fullName || verified.login,
+          },
         },
       });
     } catch {
       // Ignore audit log failures
     }
 
-    const response = NextResponse.json({ ok: true, redirect: '/admin' });
+    const response = NextResponse.json({
+      ok: true,
+      redirect: '/admin',
+      role: verified.role || 'SUPER_ADMIN',
+      fullName: verified.fullName || verified.login,
+    });
     response.headers.set('Set-Cookie', buildSessionCookieHeader(request, token));
     return response;
   } catch {

@@ -1,0 +1,214 @@
+import { NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import {
+  recordMatchWinner,
+  simulateCurrentRound,
+  type TournamentBracket,
+} from '@/lib/bracket';
+import { canAccessSport, hasPermission } from '@/lib/admin-team';
+import { getSchedulesForSport, pushNotification, syncTournamentSchedules } from '@/lib/notifications';
+import { getAdminActorFromRequest, hasAdminCsrfHeaderOrOrigin } from '@/lib/session';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(_request: Request, { params }: { params: { id: string } }) {
+  try {
+    const tournament = await db.tournament.findUnique({
+      where: { id: params.id },
+      include: { sport: true },
+    });
+    if (!tournament) {
+      return NextResponse.json({ error: 'Turnir topilmadi' }, { status: 404 });
+    }
+
+    const registrations = await db.registration.findMany({
+      where: { tournamentId: params.id, status: 'APPROVED' },
+      include: { participant: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const participants = registrations.map((r: any, index: number) => ({
+      id: r.participantId,
+      registrationId: r.id,
+      seed: index + 1,
+      name: `${r.participant?.firstName ?? ''} ${r.participant?.lastName ?? ''}`.trim(),
+      faculty: r.participant?.faculty || '',
+      course: r.participant?.course ?? null,
+    }));
+
+    const bracket = ((tournament.rules as any)?.bracket as TournamentBracket | undefined) ?? null;
+    const sportSlug = (tournament as any).sport?.slug || '';
+    const schedules = sportSlug ? getSchedulesForSport(sportSlug) : [];
+
+    return NextResponse.json({
+      tournament: {
+        id: tournament.id,
+        name: tournament.name,
+        status: tournament.status,
+        sport: (tournament as any).sport,
+      },
+      bracket,
+      participants,
+      schedules,
+    });
+  } catch {
+    return NextResponse.json({ error: 'Turnir ma’lumotlari yuklanmadi' }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request, { params }: { params: { id: string } }) {
+  if (!hasAdminCsrfHeaderOrOrigin(request)) {
+    return NextResponse.json({ error: 'So‘rov tasdiqlanmadi (CSRF)' }, { status: 403 });
+  }
+  const actor = await getAdminActorFromRequest(request);
+  if (!actor) {
+    return NextResponse.json({ error: 'Admin sessiyasi talab qilinadi' }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json();
+    const action = typeof body?.action === 'string' ? body.action : '';
+
+    const requiredPermission = action === 'RESET_TOURNAMENT' ? 'runDraw' : 'scoreMatches';
+    if (!hasPermission(actor, requiredPermission)) {
+      return NextResponse.json({ error: 'Bu amal uchun sizda ruxsat mavjud emas' }, { status: 403 });
+    }
+
+    const tournament = await db.tournament.findUnique({
+      where: { id: params.id },
+      include: { sport: true },
+    });
+    if (!tournament) {
+      return NextResponse.json({ error: 'Turnir topilmadi' }, { status: 404 });
+    }
+
+    const sportSlug = (tournament as any).sport?.slug || tournament.sportId || '';
+    if (!canAccessSport(actor, sportSlug)) {
+      return NextResponse.json(
+        { error: 'Siz faqat o‘zingizga biriktirilgan sport turlari bo‘yicha natija kirita olasiz' },
+        { status: 403 },
+      );
+    }
+
+    const existingRules =
+      tournament.rules && typeof tournament.rules === 'object'
+        ? (tournament.rules as Record<string, any>)
+        : {};
+
+    if (action === 'RESET_TOURNAMENT') {
+      const nextRules = { ...existingRules };
+      delete nextRules.bracket;
+      const updated = await db.tournament.update({
+        where: { id: params.id },
+        data: { status: 'DRAW_READY', rules: nextRules },
+      });
+
+      pushNotification({
+        category: 'STATUS',
+        title: `${tournament.name} qayta tiklandi`,
+        message: 'Turnir 0-holatga qaytarildi — barcha 36 ta ishtirokchi yangi qur’aga tayyor.',
+        href: sportSlug ? `/sports/${sportSlug}` : '#results',
+      });
+
+      try {
+        await db.auditLog.create({
+          data: {
+            action: 'TOURNAMENT_RESET',
+            entityType: 'Tournament',
+            entityId: params.id,
+            metadata: {
+              actorLogin: actor.login,
+              actorRole: actor.role,
+              tournamentName: tournament.name,
+            },
+          },
+        });
+      } catch {
+        // Ignore audit failures
+      }
+
+      return NextResponse.json({ tournament: updated, bracket: null });
+    }
+
+    const currentBracket = existingRules.bracket as TournamentBracket | undefined;
+    if (!currentBracket) {
+      return NextResponse.json({ error: 'Avval turnir uchun qur’a o‘tkazing' }, { status: 400 });
+    }
+
+    let nextBracket: TournamentBracket;
+    if (action === 'PICK_WINNER') {
+      const matchId = typeof body?.matchId === 'string' ? body.matchId : '';
+      const winner = typeof body?.winner === 'string' ? body.winner : '';
+      const scoreA = typeof body?.scoreA === 'number' ? body.scoreA : undefined;
+      const scoreB = typeof body?.scoreB === 'number' ? body.scoreB : undefined;
+      if (!matchId || !winner) {
+        return NextResponse.json({ error: 'matchId va winner majburiy' }, { status: 400 });
+      }
+      nextBracket = recordMatchWinner(currentBracket, matchId, winner, scoreA, scoreB);
+    } else if (action === 'SIMULATE_ROUND') {
+      nextBracket = simulateCurrentRound(currentBracket);
+    } else {
+      return NextResponse.json({ error: 'Noto‘g‘ri amal' }, { status: 400 });
+    }
+
+    const nextStatus = nextBracket.champion ? 'COMPLETED' : 'IN_PROGRESS';
+    const updated = await db.tournament.update({
+      where: { id: params.id },
+      data: {
+        status: nextStatus as any,
+        rules: { ...existingRules, bracket: nextBracket },
+      },
+    });
+
+    const roundAdvanced = nextBracket.rounds.length > currentBracket.rounds.length;
+    if (nextBracket.champion) {
+      pushNotification({
+        category: 'STATUS',
+        title: `Chempion aniqlandi: ${tournament.name}`,
+        message: `Tabriklaymiz! ${nextBracket.champion} turnir chempioni bo‘ldi.`,
+        href: sportSlug ? `/sports/${sportSlug}` : '#results',
+        sportSlug: sportSlug || undefined,
+      });
+    } else if (roundAdvanced) {
+      const latestRound = nextBracket.rounds[nextBracket.rounds.length - 1];
+      syncTournamentSchedules({
+        tournamentId: params.id,
+        tournamentName: tournament.name,
+        sportSlug: sportSlug || 'futbol',
+        sportName: (tournament as any).sport?.nameUz || 'Sport',
+        isTeam: Boolean((tournament as any).sport?.isTeam),
+        roundLabel: latestRound.label,
+        matches: latestRound.matches,
+      });
+      pushNotification({
+        category: 'MATCH',
+        title: `${tournament.name}: ${latestRound.label}`,
+        message: `Keyingi bosqichga ${latestRound.entryCount} nafar ishtirokchi chiqdi — 1 kun, yarim kun, 1 soat va 5 daqiqalik eslatmalar yangilandi.`,
+        href: sportSlug ? `/sports/${sportSlug}` : '#results',
+        sportSlug: sportSlug || undefined,
+      });
+    }
+
+    try {
+      await db.auditLog.create({
+        data: {
+          action: nextBracket.champion ? 'TOURNAMENT_COMPLETED' : 'ROUND_UPDATED',
+          entityType: 'Tournament',
+          entityId: params.id,
+          metadata: {
+            actorLogin: actor.login,
+            actorRole: actor.role,
+            currentRound: nextBracket.currentRound,
+            champion: nextBracket.champion,
+          },
+        },
+      });
+    } catch {
+      // Ignore audit failures
+    }
+
+    return NextResponse.json({ tournament: updated, bracket: nextBracket });
+  } catch {
+    return NextResponse.json({ error: 'Natijani saqlashda xatolik yuz berdi' }, { status: 500 });
+  }
+}
