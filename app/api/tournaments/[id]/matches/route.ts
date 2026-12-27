@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import {
   recordMatchWinner,
-  simulateCurrentRound,
   type TournamentBracket,
 } from '@/lib/bracket';
 import { canAccessSport, hasPermission } from '@/lib/admin-team';
@@ -147,8 +146,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         return NextResponse.json({ error: 'matchId va winner majburiy' }, { status: 400 });
       }
       nextBracket = recordMatchWinner(currentBracket, matchId, winner, scoreA, scoreB);
-    } else if (action === 'SIMULATE_ROUND') {
-      nextBracket = simulateCurrentRound(currentBracket);
     } else {
       return NextResponse.json({ error: 'Noto‘g‘ri amal' }, { status: 400 });
     }

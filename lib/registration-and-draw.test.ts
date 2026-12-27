@@ -64,13 +64,18 @@ describe('draw', () => {
     const id = await createTournament('shaxmat', 5);
     const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
     const runDraw = () => draw(post('/api/draw', { tournamentId: id }, headers));
-    const act = (action: string) =>
-      matchAction(post(`/api/tournaments/${id}/matches`, { action }, headers), { params: Promise.resolve({ id }) });
+    const act = (action: string, extra = {}) =>
+      matchAction(post(`/api/tournaments/${id}/matches`, { action, ...extra }, headers), { params: Promise.resolve({ id }) });
     const rules = async () => (await db.tournament.findUnique({ where: { id } }))?.rules;
 
     expect((await runDraw()).status).toBe(201);
     expect(buildReminderFeed().schedules).toEqual([]);
-    expect((await act('SIMULATE_ROUND')).status).toBe(200);
+    const drawn = structuredClone(await rules());
+    expect((await act('SIMULATE_ROUND')).status).toBe(400);
+    expect(await rules()).toEqual(drawn);
+    const [match] = (drawn as any).bracket.rounds[0].matches;
+    expect((await act('PICK_WINNER', { matchId: match.id, winner: match.a })).status).toBe(200);
+    expect(((await rules()) as any).bracket.rounds[0].matches[0]).toMatchObject({ winner: match.a, scoreA: null, scoreB: null });
     const withResults = structuredClone(await rules());
 
     expect((await runDraw()).status).toBe(409);

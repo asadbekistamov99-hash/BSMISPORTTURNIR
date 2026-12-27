@@ -66,8 +66,8 @@ export function buildRoundMatches(names: string[], roundNumber: number): Bracket
       matchNumber,
       a,
       b,
-      scoreA: isBye ? 1 : null,
-      scoreB: isBye ? 0 : null,
+      scoreA: null,
+      scoreB: null,
       winner: isBye ? a : null,
       isBye,
       status: isBye ? 'COMPLETED' : 'PENDING',
@@ -231,12 +231,11 @@ export function recordMatchWinner(
       matches: r.matches.map((m) => {
         if (m.id !== matchId || m.isBye) return { ...m };
         if (winner !== m.a && winner !== m.b) return { ...m };
-        const aWon = winner === m.a;
         return {
           ...m,
           winner,
-          scoreA: typeof scoreA === 'number' ? scoreA : aWon ? 2 : 1,
-          scoreB: typeof scoreB === 'number' ? scoreB : aWon ? 1 : 2,
+          scoreA: scoreA ?? null,
+          scoreB: scoreB ?? null,
           status: 'COMPLETED',
         };
       }),
@@ -245,6 +244,7 @@ export function recordMatchWinner(
   return advanceBracketIfReady(cloned);
 }
 
+/** Random winners for the unsaved public draw demo only; never use it for a real tournament. */
 export function simulateCurrentRound(bracket: TournamentBracket): TournamentBracket {
   const cloned: TournamentBracket = {
     ...bracket,
@@ -252,21 +252,16 @@ export function simulateCurrentRound(bracket: TournamentBracket): TournamentBrac
       if (idx !== bracket.rounds.length - 1) {
         return { ...r, matches: r.matches.map((m) => ({ ...m })) };
       }
-      const rand = crypto.getRandomValues(new Uint32Array(Math.max(1, r.matches.length * 2)));
+      const rand = crypto.getRandomValues(new Uint32Array(r.matches.length));
       return {
         ...r,
         matches: r.matches.map((m, mIdx) => {
           if (m.status === 'COMPLETED' || m.isBye || !m.a || !m.b) {
             return { ...m };
           }
-          const aWins = rand[mIdx * 2] % 2 === 0;
-          const winScore = 2 + (rand[mIdx * 2 + 1] % 3);
-          const loseScore = rand[mIdx * 2 + 1] % winScore;
           return {
             ...m,
-            winner: aWins ? m.a : m.b,
-            scoreA: aWins ? winScore : loseScore,
-            scoreB: aWins ? loseScore : winScore,
+            winner: rand[mIdx] % 2 === 0 ? m.a : m.b,
             status: 'COMPLETED',
           };
         }),

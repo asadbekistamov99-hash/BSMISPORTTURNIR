@@ -9,7 +9,6 @@ import {
   ChevronRight,
   CircleCheck,
   ClipboardList,
-  FastForward,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -781,21 +780,6 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                   )
                 ) : (
                   <>
-                    {!activeBracket.champion && canScoreMatches && (
-                      <button
-                        type="button"
-                        className="btn gold"
-                        disabled={matchBusy}
-                        onClick={() =>
-                          runMatchAction(
-                            { action: 'SIMULATE_ROUND' },
-                            'Joriy bosqich yakunlandi va keyingi bosqich tuzildi!',
-                          )
-                        }
-                      >
-                        <FastForward size={15} /> Joriy bosqichni yakunlash (Avto-natija)
-                      </button>
-                    )}
                     {canRunDraw && (
                       <button
                         type="button"
@@ -879,7 +863,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                               }
                             >
                               <span>{m.a || 'TBD'}</span>
-                              <b className="tabular-nums">{m.scoreA ?? 'G‘olib'}</b>
+                              <b className="tabular-nums">{m.scoreA ?? (m.winner && m.winner !== m.a ? '—' : 'G‘olib')}</b>
                             </button>
                             <button
                               type="button"
@@ -894,7 +878,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                               }
                             >
                               <span>{m.b || (m.isBye ? 'Avtomatik o‘tdi' : 'TBD')}</span>
-                              <b className="tabular-nums">{m.isBye ? '—' : m.scoreB ?? 'G‘olib'}</b>
+                              <b className="tabular-nums">{m.isBye ? '—' : m.scoreB ?? (m.winner && m.winner !== m.b ? '—' : 'G‘olib')}</b>
                             </button>
                           </div>
                         </div>

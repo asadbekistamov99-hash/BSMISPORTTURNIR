@@ -4,6 +4,7 @@ import {
   createInitialBracket,
   getStageSteps,
   makeBracket,
+  recordMatchWinner,
   simulateCurrentRound,
 } from './bracket';
 
@@ -29,6 +30,16 @@ describe('single elimination bracket', () => {
     }
     expect(bracket.champion).toBeTruthy();
     expect(bracket.rounds.map((r) => r.entryCount)).toEqual([36, 18, 9, 5, 3, 2]);
+  });
+
+  it('never invents a score', () => {
+    const [match, bye] = createInitialBracket(['a', 'b', 'c']).rounds[0].matches;
+    expect(bye).toMatchObject({ winner: 'c', scoreA: null, scoreB: null });
+
+    const pick = (...score: number[]) =>
+      recordMatchWinner(createInitialBracket(['a', 'b', 'c']), match.id, 'b', ...score).rounds[0].matches[0];
+    expect(pick()).toMatchObject({ winner: 'b', status: 'COMPLETED', scoreA: null, scoreB: null });
+    expect(pick(0, 3)).toMatchObject({ winner: 'b', scoreA: 0, scoreB: 3 });
   });
 
   it('derives stage steps from the real number of entries', () => {
