@@ -147,6 +147,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (!matchId || !winner) {
         return NextResponse.json({ error: 'matchId va winner majburiy' }, { status: 400 });
       }
+      const match = currentBracket.rounds.flatMap((r) => r.matches).find((m) => m.id === matchId);
+      if (match && match.roundNumber < currentBracket.rounds.length && winner !== match.winner) {
+        return NextResponse.json(
+          { error: 'Keyingi bosqich boshlangan: bu o‘yin g‘olibini o‘zgartirib bo‘lmaydi. Sahifani yangilang.' },
+          { status: 409 },
+        );
+      }
       if ((scoreA ?? null) !== null || (scoreB ?? null) !== null) {
         if (!isScore(scoreA) || !isScore(scoreB)) {
           return NextResponse.json(
@@ -155,7 +162,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           );
         }
         // Equal scores are fine (penalties, tie-breaks). In running the score is a time, so lower wins.
-        const match = currentBracket.rounds.flatMap((r) => r.matches).find((m) => m.id === matchId);
         const winnerLead = winner === match?.a ? scoreA - scoreB : scoreB - scoreA;
         if (sportSlug === 'yugurish' ? winnerLead > 0 : winnerLead < 0) {
           return NextResponse.json({ error: 'Hisob tanlangan g‘olibga mos emas' }, { status: 400 });

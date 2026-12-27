@@ -217,7 +217,10 @@ export function advanceBracketIfReady(bracket: TournamentBracket): TournamentBra
   return cloned;
 }
 
-/** An omitted score keeps the stored one while the winner stays the same; null clears it. */
+/**
+ * An omitted score keeps the stored one while the winner stays the same; null clears it.
+ * Winners of earlier rounds are locked: the next round is already built from them.
+ */
 export function recordMatchWinner(
   bracket: TournamentBracket,
   matchId: string,
@@ -227,12 +230,13 @@ export function recordMatchWinner(
 ): TournamentBracket {
   const cloned: TournamentBracket = {
     ...bracket,
-    rounds: bracket.rounds.map((r) => ({
+    rounds: bracket.rounds.map((r, idx) => ({
       ...r,
       matches: r.matches.map((m) => {
         if (m.id !== matchId || m.isBye) return { ...m };
         if (winner !== m.a && winner !== m.b) return { ...m };
         const sameWinner = winner === m.winner;
+        if (!sameWinner && idx !== bracket.rounds.length - 1) return { ...m };
         return {
           ...m,
           winner,

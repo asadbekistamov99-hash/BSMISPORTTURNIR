@@ -86,6 +86,31 @@ describe('draw', () => {
     expect((await runDraw()).status).toBe(201);
   });
 
+  it('refuses to change the winner of an earlier round, but accepts its score', async () => {
+    const id = await createTournament('shashka', 4);
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    expect((await draw(post('/api/draw', { tournamentId: id }, headers))).status).toBe(201);
+    const bracket = async () => ((await db.tournament.findUnique({ where: { id } }))?.rules as any).bracket;
+    const pick = async (matchId: string, winner: string, score = {}) =>
+      (
+        await matchAction(post(`/api/tournaments/${id}/matches`, { action: 'PICK_WINNER', matchId, winner, ...score }, headers), {
+          params: Promise.resolve({ id }),
+        })
+      ).status;
+
+    const [first, second] = (await bracket()).rounds[0].matches;
+    expect(await pick(first.id, first.b)).toBe(200);
+    expect(await pick(first.id, first.a)).toBe(200);
+    expect(await pick(second.id, second.a)).toBe(200);
+    const advanced = structuredClone(await bracket());
+    expect(advanced.rounds).toHaveLength(2);
+
+    expect(await pick(first.id, first.b)).toBe(409);
+    expect(await bracket()).toEqual(advanced);
+    expect(await pick(first.id, first.a, { scoreA: 2, scoreB: 0 })).toBe(200);
+    expect((await bracket()).rounds[0].matches[0]).toMatchObject({ winner: first.a, scoreA: 2, scoreB: 0 });
+  });
+
   it.each([
     ['futbol', 3, 1],
     ['yugurish', 11.8, 12.4],

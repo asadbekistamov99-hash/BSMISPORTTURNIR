@@ -41,12 +41,26 @@ describe('single elimination bracket', () => {
     expect(pick()).toMatchObject({ winner: 'b', status: 'COMPLETED', scoreA: null, scoreB: null });
     expect(pick(0, 3)).toMatchObject({ winner: 'b', scoreA: 0, scoreB: 3 });
 
-    const scored = recordMatchWinner(createInitialBracket(['a', 'b', 'c']), match.id, 'b', 0, 3);
+    const scored = recordMatchWinner(createInitialBracket(['a', 'b', 'c', 'd']), match.id, 'b', 0, 3);
     const again = (winner: string, ...score: null[]) =>
       recordMatchWinner(scored, match.id, winner, ...score).rounds[0].matches[0];
     expect(again('b')).toMatchObject({ scoreA: 0, scoreB: 3 });
     expect(again('b', null, null)).toMatchObject({ scoreA: null, scoreB: null });
     expect(again('a')).toMatchObject({ winner: 'a', scoreA: null, scoreB: null });
+  });
+
+  it('locks the winner of an earlier round but still lets its score change', () => {
+    let bracket = createInitialBracket(['a', 'b', 'c', 'd']);
+    bracket = recordMatchWinner(bracket, 'r1-m1', 'b');
+    bracket = recordMatchWinner(bracket, 'r1-m1', 'a');
+    expect(bracket.rounds[0].matches[0].winner).toBe('a');
+    bracket = recordMatchWinner(bracket, 'r1-m2', 'c');
+    expect(bracket.rounds).toHaveLength(2);
+
+    expect(recordMatchWinner(bracket, 'r1-m1', 'b', 0, 1)).toEqual(bracket);
+    const scored = recordMatchWinner(bracket, 'r1-m1', 'a', 2, 1);
+    expect(scored.rounds[0].matches[0]).toMatchObject({ winner: 'a', scoreA: 2, scoreB: 1 });
+    expect(scored.rounds[1]).toEqual(bracket.rounds[1]);
   });
 
   it('derives stage steps from the real number of entries', () => {
