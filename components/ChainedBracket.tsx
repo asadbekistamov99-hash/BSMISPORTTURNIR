@@ -6,7 +6,7 @@ import { buildProjectedRounds, type TournamentBracket } from '@/lib/bracket';
 
 type ChainedBracketProps = {
   bracket: TournamentBracket | null;
-  totalEntries?: number;
+  totalEntries: number;
   onPickWinner?: (matchId: string, winner: string) => void;
   disabled?: boolean;
   maxHeight?: number;
@@ -21,7 +21,7 @@ function getRoundBadgeTitle(entryCount: number): string {
 
 function ChainedBracketBase({
   bracket,
-  totalEntries = 36,
+  totalEntries,
   onPickWinner,
   disabled = false,
   maxHeight = 720,
@@ -72,6 +72,9 @@ function ChainedBracketBase({
     return { rounds, totalHeight, yCenters, champY, championName, filledSlots, decidedMatches };
   }, [bracket, totalEntries, dims.cardHeight, dims.baseGap, unit]);
 
+  if (!bracket && totalEntries < 2) {
+    return <p className="muted">Setka kamida 2 ta ishtirokchi tasdiqlangach ko‘rinadi.</p>;
+  }
   if (!layout) return null;
   const { rounds, totalHeight, yCenters, champY, championName, decidedMatches } = layout;
 

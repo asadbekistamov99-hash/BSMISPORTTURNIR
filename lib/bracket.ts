@@ -92,11 +92,18 @@ export function createInitialBracket(shuffledNames: string[]): TournamentBracket
   };
 }
 
+/** Entry counts per stage down to the champion, e.g. 5 -> [5, 3, 2, 1]. */
+export function getStageSteps(totalEntries: number): number[] {
+  const steps = [totalEntries];
+  while (steps[steps.length - 1] > 1) steps.push(Math.ceil(steps[steps.length - 1] / 2));
+  return steps;
+}
+
 export function buildProjectedRounds(
   bracket: TournamentBracket | null,
-  totalEntries = 36,
+  totalEntries: number,
 ): BracketRound[] {
-  const count = Math.max(2, bracket?.totalEntries || totalEntries || 36);
+  const count = Math.max(2, bracket?.totalEntries || totalEntries);
   const rounds: BracketRound[] = [];
 
   if (bracket?.rounds?.[0]) {

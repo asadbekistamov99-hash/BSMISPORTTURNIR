@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildProjectedRounds,
   createInitialBracket,
+  getStageSteps,
   makeBracket,
   simulateCurrentRound,
 } from './bracket';
@@ -28,6 +29,13 @@ describe('single elimination bracket', () => {
     }
     expect(bracket.champion).toBeTruthy();
     expect(bracket.rounds.map((r) => r.entryCount)).toEqual([36, 18, 9, 5, 3, 2]);
+  });
+
+  it('derives stage steps from the real number of entries', () => {
+    expect(getStageSteps(36)).toEqual([36, 18, 9, 5, 3, 2, 1]);
+    expect(getStageSteps(7)).toEqual([7, 4, 2, 1]);
+    expect(getStageSteps(1)).toEqual([1]);
+    expect(getStageSteps(0)).toEqual([0]);
   });
 });
 

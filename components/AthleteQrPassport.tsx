@@ -94,7 +94,7 @@ export default function AthleteQrPassport({
             <img src="/images.jpg" alt="BSMI Sport Turnir" />
             <div>
               <strong>BSMI SPORT TURNIR</strong>
-              <span>Raqamli sportchi pasporti · 2024/2025</span>
+              <span>Raqamli sportchi pasporti</span>
             </div>
           </div>
           <div className="passport-code-wrap">

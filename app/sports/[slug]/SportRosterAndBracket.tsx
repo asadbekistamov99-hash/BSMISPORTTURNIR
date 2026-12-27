@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { CalendarDays, Search, Trophy, Users } from 'lucide-react';
-import type { TournamentBracket } from '@/lib/bracket';
+import { getStageSteps, type TournamentBracket } from '@/lib/bracket';
 import ChainedBracket from '@/components/ChainedBracket';
 import SportInsightsSection from '@/components/SportInsightsSection';
 import type { SportScheduleEntry } from '@/lib/sport-insights';
@@ -21,8 +21,6 @@ type TournamentData = {
   status: string;
   sport?: { slug: string; nameUz: string; isTeam: boolean };
 };
-
-const STAGE_STEPS = [36, 18, 9, 5, 3, 2, 1] as const;
 
 const STATUS_UZ: Record<string, string> = {
   DRAFT: 'Qoralama',
@@ -74,16 +72,23 @@ export default function SportRosterAndBracket({
       : (bracket.rounds[bracket.rounds.length - 1]?.entryCount ?? participants.length)
     : participants.length;
 
+  const entryTotal = bracket?.totalEntries ?? participants.length;
+  const stageSteps = getStageSteps(entryTotal);
+
   return (
     <div className="sport-live-wrap">
       <div className="detail-panel sport-tournament-panel">
         <div className="sport-tournament-head">
           <div>
             <div className="eyebrow">FAOL TURNIR HOLATI</div>
-            <h2>{tournament?.name || 'Turnir tayyorlanmoqda'}</h2>
+            <h2>{tournament?.name || 'Hozircha turnir e’lon qilinmagan'}</h2>
             <p className="sport-meta-line">
-              <span>{STATUS_UZ[tournament?.status || 'DRAW_READY'] || tournament?.status}</span>
-              <span aria-hidden="true">·</span>
+              {tournament && (
+                <>
+                  <span>{STATUS_UZ[tournament.status] || tournament.status}</span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
               <span className="tabular-nums">{participants.length} tasdiqlangan {isTeam ? 'jamoa' : 'sportchi'}</span>
               {bracket?.champion && (
                 <>
@@ -98,8 +103,9 @@ export default function SportRosterAndBracket({
           </a>
         </div>
 
+        {entryTotal >= 2 && (
         <div className="stage-track" aria-label="Bosqichlar tartibi">
-          {STAGE_STEPS.map((count, idx) => {
+          {stageSteps.map((count, idx) => {
             const isCurrent = activeEntryCount === count || (count === 1 && Boolean(bracket?.champion));
             const isPassed = Boolean(bracket?.champion) ? count > 1 : activeEntryCount < count;
             return (
@@ -108,11 +114,12 @@ export default function SportRosterAndBracket({
                   <strong>{count === 1 ? '1' : `${count}/1`}</strong>
                   <small>{count === 1 ? 'Chempion' : count === 2 ? 'Final' : `${Math.ceil(count / 2)} juft`}</small>
                 </div>
-                {idx < STAGE_STEPS.length - 1 && <span className="stage-arrow">→</span>}
+                {idx < stageSteps.length - 1 && <span className="stage-arrow">→</span>}
               </div>
             );
           })}
         </div>
+        )}
       </div>
 
       <SportInsightsSection
@@ -135,7 +142,7 @@ export default function SportRosterAndBracket({
           </div>
           <span className="sport-meta-line tabular-nums">
             <CalendarDays size={14} />{' '}
-            {bracket ? `${bracket.rounds.length} ta bosqich faol` : '0 ta o‘yin · Qur’a kutilmoqda'}
+            {bracket ? `${bracket.rounds.length} ta bosqich faol` : 'Qur’a hali o‘tkazilmagan'}
           </span>
         </div>
 
@@ -150,7 +157,7 @@ export default function SportRosterAndBracket({
         )}
         <ChainedBracket
           bracket={bracket}
-          totalEntries={participants.length || 36}
+          totalEntries={entryTotal}
           maxHeight={640}
         />
       </div>
