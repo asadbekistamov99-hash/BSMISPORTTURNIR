@@ -53,7 +53,6 @@ const STAFF_CONFIG_ENTITY_TYPE = 'AdminStaffConfig';
 
 const globalForStaff = globalThis as unknown as {
   bsmiStaffMap?: Map<string, InternalStaffEntry>;
-  bsmiStaffHydrated?: boolean;
 };
 
 function getStaffMap(): Map<string, InternalStaffEntry> {
@@ -95,8 +94,9 @@ function toPublicMember(entry: InternalStaffEntry): AdminStaffMember {
   return pub;
 }
 
+// Reads on every call: another server instance may have reset a password or suspended someone.
+// shortcut: scans all staff config logs, move staff config to its own table if they reach thousands.
 async function hydrateStaffFromDb(): Promise<void> {
-  if (globalForStaff.bsmiStaffHydrated) return;
   const map = getStaffMap();
   try {
     const [users, configLogs] = await Promise.all([
@@ -112,6 +112,10 @@ async function hydrateStaffFromDb(): Promise<void> {
       if (log.entityId && log.metadata && typeof log.metadata === 'object') {
         configByLogin.set(normalizeLogin(String(log.entityId)), log.metadata);
       }
+    }
+
+    for (const [login, cfg] of Array.from(configByLogin)) {
+      if (cfg.deleted === true) map.delete(login);
     }
 
     for (const user of users) {
@@ -136,7 +140,6 @@ async function hydrateStaffFromDb(): Promise<void> {
         passwordHash: String(user.passwordHash),
       });
     }
-    globalForStaff.bsmiStaffHydrated = true;
   } catch {
     // Keep current in-memory map if DB cannot be queried
   }

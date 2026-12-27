@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     }
 
     const cleanLogin = login.trim();
-    const token = signSessionToken(cleanLogin);
+    const token = await signSessionToken(cleanLogin);
     try {
       await db.auditLog.create({
         data: {

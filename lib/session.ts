@@ -165,41 +165,38 @@ export async function verifyAdminCredentials(
   return { ok: false, error: 'Login yoki parol noto‘g‘ri' };
 }
 
-export function signSessionToken(login: string): string {
-  const secret = getAuthSecret();
-  const sig = createHmac('sha256', secret).update(login).digest('hex');
-  return `${Buffer.from(login, 'utf8').toString('base64url')}.${sig}`;
+const ADMIN_SESSION_SECONDS = 60 * 60 * 8;
+
+// The credential is part of the signature, so changing a password ends every older session.
+function signSessionPayload(payload: string, credential: string): string {
+  return createHmac('sha256', getAuthSecret()).update(`admin:${payload}:${credential}`).digest('hex');
 }
 
-export function verifySessionToken(token: string | undefined | null): string | null {
-  if (!token) return null;
-  const dotIdx = token.lastIndexOf('.');
-  if (dotIdx <= 0) return null;
-  const encodedLogin = token.slice(0, dotIdx);
-  const sig = token.slice(dotIdx + 1);
-  if (!encodedLogin || !sig) return null;
-
-  let login: string;
-  try {
-    login = Buffer.from(encodedLogin, 'base64url').toString('utf8');
-  } catch {
-    return null;
-  }
-  if (!login) return null;
-
-  const expectedSig = createHmac('sha256', getAuthSecret()).update(login).digest('hex');
-  if (!safeEqualText(sig, expectedSig)) return null;
-
-  return login;
+export async function signSessionToken(login: string): Promise<string> {
+  const account = await findAdminAccount(login);
+  if (!account) throw new Error('Admin account not found');
+  const expiresAt = Date.now() + ADMIN_SESSION_SECONDS * 1000;
+  const payload = `${Buffer.from(login, 'utf8').toString('base64url')}.${expiresAt}`;
+  return `${payload}.${signSessionPayload(payload, account.credential)}`;
 }
 
 export async function getAdminActorFromToken(token: string | undefined | null): Promise<AdminActor | null> {
-  const login = verifySessionToken(token);
-  if (!login) return null;
+  const parts = token?.split('.') ?? [];
+  if (parts.length !== 3) return null;
+  const [encodedLogin, expiresAt, sig] = parts;
+  if (!(Number(expiresAt) > Date.now())) return null;
 
+  const account = await findAdminAccount(Buffer.from(encodedLogin, 'base64url').toString('utf8'));
+  if (!account) return null;
+  if (!safeEqualText(sig, signSessionPayload(`${encodedLogin}.${expiresAt}`, account.credential))) return null;
+  return account.actor;
+}
+
+async function findAdminAccount(login: string): Promise<{ actor: AdminActor; credential: string } | null> {
   const envLogin = process.env.ADMIN_LOGIN;
-  if (envLogin && safeEqualText(normalizeLogin(login), normalizeLogin(envLogin))) {
-    return {
+  const envPassword = process.env.ADMIN_PASSWORD;
+  if (envLogin && envPassword && safeEqualText(normalizeLogin(login), normalizeLogin(envLogin))) {
+    const actor: AdminActor = {
       id: 'primary-super-admin',
       login: envLogin,
       fullName: 'Bosh admin',
@@ -209,11 +206,12 @@ export async function getAdminActorFromToken(token: string | undefined | null): 
       status: 'ACTIVE',
       isPrimarySuperAdmin: true,
     };
+    return { actor, credential: envPassword };
   }
 
   const claimed = await getClaimedAdmin();
   if (claimed && safeEqualText(normalizeLogin(login), normalizeLogin(claimed.login))) {
-    return {
+    const actor: AdminActor = {
       id: 'primary-super-admin',
       login: claimed.login,
       fullName: 'Bosh admin',
@@ -223,12 +221,13 @@ export async function getAdminActorFromToken(token: string | undefined | null): 
       status: 'ACTIVE',
       isPrimarySuperAdmin: true,
     };
+    return { actor, credential: claimed.passwordHash };
   }
 
   const staff = await findAdminStaffByLogin(login);
   if (!staff || staff.status !== 'ACTIVE') return null;
 
-  return {
+  const actor: AdminActor = {
     id: staff.id,
     login: staff.login,
     fullName: staff.fullName,
@@ -238,6 +237,7 @@ export async function getAdminActorFromToken(token: string | undefined | null): 
     status: staff.status,
     isPrimarySuperAdmin: false,
   };
+  return { actor, credential: staff.passwordHash };
 }
 
 export async function getAdminActorFromRequest(request: Request): Promise<AdminActor | null> {
@@ -308,7 +308,7 @@ export async function authorizeAdminAction(
   return { ok: true, actor };
 }
 
-export function buildSessionCookieHeader(request: Request, token: string, maxAgeSeconds = 60 * 60 * 8): string {
+export function buildSessionCookieHeader(request: Request, token: string, maxAgeSeconds = ADMIN_SESSION_SECONDS): string {
   const forwardedProto = request.headers.get('x-forwarded-proto');
   const isHttps = forwardedProto === 'https' || request.url.startsWith('https://') || process.env.NODE_ENV === 'production';
   const encoded = encodeURIComponent(token);
