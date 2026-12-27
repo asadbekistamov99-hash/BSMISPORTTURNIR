@@ -534,4 +534,9 @@
 @media(max-width:800px){.hero{position:relative}.hero-art{top:102px}.hero-actions{flex-wrap:wrap}}
 @media(max-width:480px){.topbar .brand{gap:8px;font-size:13px;letter-spacing:0}.topbar .brand img{width:34px;height:34px}.header-actions{gap:2px}}
 @media(max-width:480px){.draw-visual{max-width:100%}}
-@media(max-width:350px){.topbar .brand span{white-space:normal;max-width:85px}}
+@media(max-width:412px){.topbar .brand span{white-space:normal;max-width:85px}}
+/* Header row: drop search first, then the links, before they run off the screen. */
+@media(min-width:801px) and (max-width:1200px){.topbar{padding:0 3vw}.header-search{width:140px}.header-search.focused,.header-search:focus-within{width:160px}}
+@media(max-width:1099px){.header-search-wrap{display:none}}
+@media(max-width:920px){.topbar nav{display:none}}
+@media(max-width:480px){.header-actions .btn{padding-inline:10px;font-size:13px}}
