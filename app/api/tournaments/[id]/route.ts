@@ -17,7 +17,8 @@ const ALLOWED_STATUSES = [
   'CANCELLED',
 ];
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const auth = await authorizeAdminAction(request, 'manageTournaments');
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -30,7 +31,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     }
 
     const existing = await db.tournament.findUnique({
-      where: { id: params.id },
+      where: { id },
       include: { sport: true },
     });
     if (!existing) {
@@ -46,7 +47,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     }
 
     const updated = await db.tournament.update({
-      where: { id: params.id },
+      where: { id },
       data: { status: status as any },
     });
     pushNotification({
@@ -60,7 +61,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
         data: {
           action: 'TOURNAMENT_STATUS_UPDATED',
           entityType: 'Tournament',
-          entityId: params.id,
+          entityId: id,
           metadata: {
             actorLogin: auth.actor.login,
             actorRole: auth.actor.role,

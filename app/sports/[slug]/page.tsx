@@ -7,8 +7,9 @@ import SportRosterAndBracket from './SportRosterAndBracket';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SportPage({ params }: { params: { slug: string } }) {
-  const sport = getSport(params.slug);
+export default async function SportPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const sport = getSport(slug);
   if (!sport) notFound();
 
   const list = await getEnrichedTournaments(sport.slug);

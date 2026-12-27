@@ -4,7 +4,8 @@ import { canAccessSport } from '@/lib/admin-team';
 import { pushNotification } from '@/lib/notifications';
 import { authorizeAdminAction } from '@/lib/session';
 
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const auth = await authorizeAdminAction(request, 'reviewRegistrations');
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -16,7 +17,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     }
 
     const existing = await db.registration.findUnique({
-      where: { id: params.id },
+      where: { id },
       include: { tournament: { include: { sport: true } } },
     });
     if (!existing) {
@@ -32,7 +33,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     }
 
     const registration = await db.registration.update({
-      where: { id: params.id },
+      where: { id },
       data: { status: body.status },
     });
     if (registration.participantId) {
@@ -55,7 +56,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
         data: {
           action: `REGISTRATION_${body.status}`,
           entityType: 'Registration',
-          entityId: params.id,
+          entityId: id,
           metadata: {
             actorLogin: auth.actor.login,
             actorRole: auth.actor.role,

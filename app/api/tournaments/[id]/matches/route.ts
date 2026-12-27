@@ -11,10 +11,11 @@ import { getAdminActorFromRequest, hasAdminCsrfHeaderOrOrigin } from '@/lib/sess
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(_request: Request, { params }: { params: { id: string } }) {
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   try {
     const tournament = await db.tournament.findUnique({
-      where: { id: params.id },
+      where: { id },
       include: { sport: true },
     });
     if (!tournament) {
@@ -22,7 +23,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     }
 
     const registrations = await db.registration.findMany({
-      where: { tournamentId: params.id, status: 'APPROVED' },
+      where: { tournamentId: id, status: 'APPROVED' },
       include: { participant: true },
       orderBy: { createdAt: 'asc' },
     });
@@ -56,7 +57,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   }
 }
 
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   if (!hasAdminCsrfHeaderOrOrigin(request)) {
     return NextResponse.json({ error: 'So‘rov tasdiqlanmadi (CSRF)' }, { status: 403 });
   }
@@ -75,7 +77,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     }
 
     const tournament = await db.tournament.findUnique({
-      where: { id: params.id },
+      where: { id },
       include: { sport: true },
     });
     if (!tournament) {
@@ -99,7 +101,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
       const nextRules = { ...existingRules };
       delete nextRules.bracket;
       const updated = await db.tournament.update({
-        where: { id: params.id },
+        where: { id },
         data: { status: 'DRAW_READY', rules: nextRules },
       });
 
@@ -115,7 +117,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
           data: {
             action: 'TOURNAMENT_RESET',
             entityType: 'Tournament',
-            entityId: params.id,
+            entityId: id,
             metadata: {
               actorLogin: actor.login,
               actorRole: actor.role,
@@ -153,7 +155,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
 
     const nextStatus = nextBracket.champion ? 'COMPLETED' : 'IN_PROGRESS';
     const updated = await db.tournament.update({
-      where: { id: params.id },
+      where: { id },
       data: {
         status: nextStatus as any,
         rules: { ...existingRules, bracket: nextBracket },
@@ -172,7 +174,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     } else if (roundAdvanced) {
       const latestRound = nextBracket.rounds[nextBracket.rounds.length - 1];
       syncTournamentSchedules({
-        tournamentId: params.id,
+        tournamentId: id,
         tournamentName: tournament.name,
         sportSlug: sportSlug || 'futbol',
         sportName: (tournament as any).sport?.nameUz || 'Sport',
@@ -194,7 +196,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
         data: {
           action: nextBracket.champion ? 'TOURNAMENT_COMPLETED' : 'ROUND_UPDATED',
           entityType: 'Tournament',
-          entityId: params.id,
+          entityId: id,
           metadata: {
             actorLogin: actor.login,
             actorRole: actor.role,
