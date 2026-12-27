@@ -5,6 +5,7 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_LABELS,
   canAccessSport,
+  canManageAccess,
   countEnabledPermissions,
   getRoleLabelUz,
   hasPermission,
@@ -26,6 +27,7 @@ export {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_LABELS,
   canAccessSport,
+  canManageAccess,
   countEnabledPermissions,
   getRoleLabelUz,
   hasPermission,
@@ -48,6 +50,12 @@ export type {
 type InternalStaffEntry = AdminStaffMember & {
   passwordHash: string;
 };
+
+const ACCESS_DENIED = {
+  ok: false,
+  status: 403,
+  error: 'O‘zingizda yo‘q huquqni bera olmaysiz va sizdan yuqori huquqli xodimni o‘zgartira olmaysiz',
+} as const;
 
 const STAFF_CONFIG_ENTITY_TYPE = 'AdminStaffConfig';
 
@@ -202,9 +210,9 @@ export async function createAdminStaffMember(input: {
   permissions?: Partial<Record<string, unknown>>;
   assignedSports?: unknown;
   notes?: string;
-  createdBy: string;
+  actor: AdminActor;
   primaryLoginReserved?: string | null;
-}): Promise<{ ok: true; member: AdminStaffMember } | { ok: false; error: string }> {
+}): Promise<{ ok: true; member: AdminStaffMember } | { ok: false; error: string; status?: 403 }> {
   await hydrateStaffFromDb();
   const cleanLogin = normalizeLogin(input.login);
   const fullName = input.fullName.trim().slice(0, 80);
@@ -236,6 +244,7 @@ export async function createAdminStaffMember(input: {
   const role: AdminRole = isValidAdminRole(input.role) ? input.role : 'ASSISTANT_ADMIN';
   const permissions = sanitizePermissions(role, input.permissions);
   const assignedSports = sanitizeAssignedSports(input.assignedSports);
+  if (!canManageAccess(input.actor, { role, permissions, assignedSports })) return ACCESS_DENIED;
   const id = `staff-${randomBytes(6).toString('hex')}`;
 
   try {
@@ -266,7 +275,7 @@ export async function createAdminStaffMember(input: {
     assignedSports,
     status: 'ACTIVE',
     notes,
-    createdBy: input.createdBy,
+    createdBy: input.actor.login,
     createdAt: nowIso,
     updatedAt: nowIso,
     lastLoginAt: null,
@@ -289,15 +298,17 @@ export async function updateAdminStaffMember(
     notes?: string;
     newPassword?: string;
   },
-  actorLogin: string,
-): Promise<{ ok: true; member: AdminStaffMember } | { ok: false; error: string }> {
+  actor: AdminActor,
+): Promise<{ ok: true; member: AdminStaffMember } | { ok: false; error: string; status?: 403 }> {
   await hydrateStaffFromDb();
   const existing = await findAdminStaffById(id);
   if (!existing) {
     return { ok: false, error: 'Jamoa a’zosi topilmadi' };
   }
 
-  const isSelf = normalizeLogin(actorLogin) === existing.login;
+  if (!canManageAccess(actor, existing)) return ACCESS_DENIED;
+
+  const isSelf = normalizeLogin(actor.login) === existing.login;
   const nextRole: AdminRole = isValidAdminRole(patch.role) ? patch.role : existing.role;
   const nextStatus: AdminStaffStatus =
     patch.status === 'SUSPENDED' || patch.status === 'ACTIVE' ? patch.status : existing.status;
@@ -323,6 +334,10 @@ export async function updateAdminStaffMember(
     patch.assignedSports !== undefined
       ? sanitizeAssignedSports(patch.assignedSports)
       : existing.assignedSports;
+
+  if (!canManageAccess(actor, { role: nextRole, permissions: nextPermissions, assignedSports: nextSports })) {
+    return ACCESS_DENIED;
+  }
 
   const nextNotes =
     typeof patch.notes === 'string' ? patch.notes.trim().slice(0, 200) : existing.notes || '';
@@ -378,14 +393,15 @@ export async function recordStaffLogin(login: string): Promise<void> {
 
 export async function deleteAdminStaffMember(
   id: string,
-  actorLogin: string,
-): Promise<{ ok: true; deletedLogin: string } | { ok: false; error: string }> {
+  actor: AdminActor,
+): Promise<{ ok: true; deletedLogin: string } | { ok: false; error: string; status?: 403 }> {
   await hydrateStaffFromDb();
   const existing = await findAdminStaffById(id);
   if (!existing) {
     return { ok: false, error: 'Jamoa a’zosi topilmadi' };
   }
-  if (normalizeLogin(actorLogin) === existing.login) {
+  if (!canManageAccess(actor, existing)) return ACCESS_DENIED;
+  if (normalizeLogin(actor.login) === existing.login) {
     return { ok: false, error: 'O‘z hisobingizni o‘chira olmaysiz' };
   }
 

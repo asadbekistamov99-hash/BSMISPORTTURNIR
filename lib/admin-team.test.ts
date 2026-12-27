@@ -21,6 +21,17 @@ import {
   verifyAdminCredentials,
 } from './session';
 
+const superAdmin: AdminActor = {
+  id: 'primary-super-admin',
+  login: 'superadmin',
+  fullName: 'Bosh admin',
+  role: 'SUPER_ADMIN',
+  permissions: { ...DEFAULT_ROLE_PERMISSIONS.SUPER_ADMIN },
+  assignedSports: [],
+  status: 'ACTIVE',
+  isPrimarySuperAdmin: true,
+};
+
 describe('admin team RBAC and credentials', () => {
   it('applies role permission defaults and allows per-member overrides', () => {
     const refereePerms = sanitizePermissions('REFEREE', { reviewRegistrations: true, manageTeam: false });
@@ -68,7 +79,7 @@ describe('admin team RBAC and credentials', () => {
       fullName: 'Test Hakam',
       role: 'REFEREE',
       assignedSports: ['futbol'],
-      createdBy: 'superadmin',
+      actor: superAdmin,
       primaryLoginReserved: 'superadmin',
     });
     expect(created.ok).toBe(true);
@@ -111,7 +122,7 @@ describe('admin team RBAC and credentials', () => {
     const suspended = await updateAdminStaffMember(
       created.member.id,
       { status: 'SUSPENDED' },
-      'superadmin',
+      superAdmin,
     );
     expect(suspended.ok).toBe(true);
 
@@ -125,7 +136,7 @@ describe('admin team RBAC and credentials', () => {
     if (!blockedSession.ok) expect(blockedSession.status).toBe(401);
 
     // Clean up
-    const deleted = await deleteAdminStaffMember(created.member.id, 'superadmin');
+    const deleted = await deleteAdminStaffMember(created.member.id, superAdmin);
     expect(deleted.ok).toBe(true);
   });
 
@@ -136,15 +147,15 @@ describe('admin team RBAC and credentials', () => {
       password: 'FirstPass11',
       fullName: 'Test Sessiya',
       role: 'REPORTER',
-      createdBy: 'superadmin',
+      actor: superAdmin,
     });
     if (!created.ok) throw new Error(created.error);
 
     const oldToken = await signSessionToken(login);
-    await updateAdminStaffMember(created.member.id, { notes: 'edited' }, 'superadmin');
+    await updateAdminStaffMember(created.member.id, { notes: 'edited' }, superAdmin);
     expect((await getAdminActorFromToken(oldToken))?.login).toBe(login);
 
-    await updateAdminStaffMember(created.member.id, { newPassword: 'SecondPass22' }, 'superadmin');
+    await updateAdminStaffMember(created.member.id, { newPassword: 'SecondPass22' }, superAdmin);
     expect(await getAdminActorFromToken(oldToken)).toBeNull();
 
     const newToken = await signSessionToken(login);
@@ -164,7 +175,61 @@ describe('admin team RBAC and credentials', () => {
     expect(await getAdminActorFromToken(newToken)).toBeNull();
     expect((await verifyAdminCredentials(login, 'SecondPass22')).ok).toBe(false);
 
-    await deleteAdminStaffMember(created.member.id, 'superadmin');
+    await deleteAdminStaffMember(created.member.id, superAdmin);
+  });
+
+  it('keeps a team manager from gaining or granting more access than they hold', async () => {
+    const add = async (name: string, role: AdminActor['role'], permissions = {}, assignedSports: string[] = []) => {
+      const created = await createAdminStaffMember({
+        login: `${name}.${Date.now()}`,
+        password: 'StaffPass11',
+        fullName: 'Test Xodim',
+        role,
+        permissions,
+        assignedSports,
+        actor: superAdmin,
+      });
+      if (!created.ok) throw new Error(created.error);
+      return created.member;
+    };
+    const boss = await add('boss', 'SUPER_ADMIN');
+    const auditor = await add('auditor', 'REPORTER', {}, ['futbol']);
+    const allSports = await add('allsports', 'REFEREE');
+    const referee = await add('referee', 'REFEREE', {}, ['futbol']);
+    const manager = await add('manager', 'SPORT_COORDINATOR', { manageTeam: true }, ['futbol']);
+    const actor: AdminActor = { ...manager, isPrimarySuperAdmin: false };
+    const denied = { ok: false, status: 403 };
+
+    // Themselves
+    expect(await updateAdminStaffMember(manager.id, { role: 'SUPER_ADMIN' }, actor)).toMatchObject(denied);
+    expect(await updateAdminStaffMember(manager.id, { permissions: { manageTeam: true, viewAudit: true } }, actor)).toMatchObject(denied);
+    expect(await updateAdminStaffMember(manager.id, { assignedSports: [] }, actor)).toMatchObject(denied);
+
+    // Through someone else's account
+    expect(await updateAdminStaffMember(referee.id, { role: 'SUPER_ADMIN' }, actor)).toMatchObject(denied);
+    for (const target of [boss, auditor, allSports]) {
+      expect(await updateAdminStaffMember(target.id, { newPassword: 'Takeover11' }, actor)).toMatchObject(denied);
+      expect(await deleteAdminStaffMember(target.id, actor)).toMatchObject(denied);
+    }
+
+    // Through a new account
+    const fresh = { login: `fresh.${Date.now()}`, password: 'StaffPass11', fullName: 'Yangi Xodim', actor };
+    expect(await createAdminStaffMember({ ...fresh, role: 'SUPER_ADMIN', assignedSports: ['futbol'] })).toMatchObject(denied);
+    expect(await createAdminStaffMember({ ...fresh, role: 'REFEREE', assignedSports: ['voleybol'] })).toMatchObject(denied);
+    expect(await createAdminStaffMember({ ...fresh, role: 'REFEREE' })).toMatchObject(denied);
+
+    // Ordinary work still goes through, including the unchanged fields the edit form sends
+    const { role, permissions, assignedSports } = manager;
+    const own = await updateAdminStaffMember(manager.id, { fullName: 'Yangi Ism', role, permissions, assignedSports }, actor);
+    expect(own.ok).toBe(true);
+    expect((await updateAdminStaffMember(referee.id, { newPassword: 'ResetPass11' }, actor)).ok).toBe(true);
+    const made = await createAdminStaffMember({ ...fresh, role: 'REFEREE', assignedSports: ['futbol'] });
+    if (!made.ok) throw new Error(made.error);
+    expect((await deleteAdminStaffMember(made.member.id, actor)).ok).toBe(true);
+
+    for (const m of [boss, auditor, allSports, referee, manager]) {
+      expect((await deleteAdminStaffMember(m.id, superAdmin)).ok).toBe(true);
+    }
   });
 
   it('ties the primary admin session to the configured password', async () => {

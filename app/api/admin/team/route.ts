@@ -53,12 +53,12 @@ export async function POST(request: Request) {
       permissions: body?.permissions,
       assignedSports: body?.assignedSports,
       notes,
-      createdBy: auth.actor.login,
+      actor: auth.actor,
       primaryLoginReserved: primaryAdminLogin,
     });
 
     if (!created.ok) {
-      return NextResponse.json({ error: created.error }, { status: 400 });
+      return NextResponse.json({ error: created.error }, { status: created.status ?? 400 });
     }
 
     try {

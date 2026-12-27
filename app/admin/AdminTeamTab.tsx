@@ -19,8 +19,11 @@ import {
   ADMIN_ROLE_OPTIONS,
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_LABELS,
+  canAccessSport,
+  canManageAccess,
   countEnabledPermissions,
   getRoleLabelUz,
+  hasPermission,
   type AdminActor,
   type AdminPermissionKey,
   type AdminPermissions,
@@ -124,14 +127,24 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
     loadTeam();
   }, [loadTeam]);
 
+  // The server enforces the same limits; here they only keep the form from offering what it would refuse.
+  const isSuperAdmin = actor.role === 'SUPER_ADMIN';
+  const canGrant = (key: AdminPermissionKey) => isSuperAdmin || hasPermission(actor, key);
+  const canGrantAllSports = isSuperAdmin || actor.assignedSports.length === 0;
+  const applyRoleTemplate = (nextRole: AdminRole) => {
+    const next = { ...DEFAULT_ROLE_PERMISSIONS[nextRole] };
+    for (const { key } of PERMISSION_LABELS) next[key] = next[key] && canGrant(key);
+    setPermissions(next);
+  };
+
   const openCreateModal = () => {
     setEditingMember(null);
     setFullName('');
     setLogin('');
     setPassword(generateStrongPassword());
     setRole('ASSISTANT_ADMIN');
-    setPermissions({ ...DEFAULT_ROLE_PERMISSIONS.ASSISTANT_ADMIN });
-    setAllSportsAccess(true);
+    applyRoleTemplate('ASSISTANT_ADMIN');
+    setAllSportsAccess(canGrantAllSports);
     setAssignedSports([]);
     setNotes('');
     setModalOpen(true);
@@ -153,7 +166,7 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
 
   const handleRoleChange = (nextRole: AdminRole) => {
     setRole(nextRole);
-    setPermissions({ ...DEFAULT_ROLE_PERMISSIONS[nextRole] });
+    applyRoleTemplate(nextRole);
   };
 
   const togglePermission = (key: AdminPermissionKey) => {
@@ -525,11 +538,11 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
                       type="button"
                       className="btn outline compact-btn"
                       onClick={() => openEditModal(m)}
-                      disabled={busy}
+                      disabled={busy || !canManageAccess(actor, m)}
                     >
                       <UserCog size={14} /> Tahrirlash
                     </button>
-                    {!isSelf && (
+                    {!isSelf && canManageAccess(actor, m) && (
                       <>
                         <button
                           type="button"
@@ -622,7 +635,7 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
               <label className="staff-field">
                 <span>Lavozimi (Rol)</span>
                 <select value={role} onChange={(e) => handleRoleChange(e.target.value as AdminRole)}>
-                  {ADMIN_ROLE_OPTIONS.map((opt) => (
+                  {ADMIN_ROLE_OPTIONS.filter((opt) => isSuperAdmin || opt.value !== 'SUPER_ADMIN').map((opt) => (
                     <option value={opt.value} key={opt.value}>
                       {opt.label}
                     </option>
@@ -640,7 +653,7 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
                 <button
                   type="button"
                   className="text-link"
-                  onClick={() => setPermissions({ ...DEFAULT_ROLE_PERMISSIONS[role] })}
+                  onClick={() => applyRoleTemplate(role)}
                 >
                   Rol andozasini tiklash
                 </button>
@@ -652,6 +665,7 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
                       type="checkbox"
                       checked={Boolean(permissions[perm.key])}
                       onChange={() => togglePermission(perm.key)}
+                      disabled={!canGrant(perm.key)}
                     />
                     <div>
                       <b>{perm.label}</b>
@@ -670,13 +684,14 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
                     type="checkbox"
                     checked={allSportsAccess}
                     onChange={(e) => setAllSportsAccess(e.target.checked)}
+                    disabled={!canGrantAllSports}
                   />
                   <span>Barcha 9 ta sport turi</span>
                 </label>
               </div>
               {!allSportsAccess && (
                 <div className="sport-scope-grid">
-                  {sports.map((s) => {
+                  {sports.filter((s) => isSuperAdmin || canAccessSport(actor, s.slug)).map((s) => {
                     const active = assignedSports.includes(s.slug);
                     return (
                       <label className={`sport-scope-item ${active ? 'checked' : ''}`} key={s.slug}>

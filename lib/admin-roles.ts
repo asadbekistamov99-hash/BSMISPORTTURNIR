@@ -252,6 +252,21 @@ export function hasPermission(actor: AdminActor, key: AdminPermissionKey): boole
   return Boolean(actor.permissions[key]);
 }
 
+// Only a SUPER_ADMIN may touch a SUPER_ADMIN; other team managers stay within their own access.
+export function canManageAccess(
+  actor: AdminActor,
+  access: Pick<AdminStaffMember, 'role' | 'permissions' | 'assignedSports'>,
+): boolean {
+  if (actor.role === 'SUPER_ADMIN') return true;
+  if (access.role === 'SUPER_ADMIN') return false;
+  const permissionsOk = PERMISSION_LABELS.every(({ key }) => !access.permissions[key] || hasPermission(actor, key));
+  // An empty list means every sport.
+  const sportsOk =
+    actor.assignedSports.length === 0 ||
+    (access.assignedSports.length > 0 && access.assignedSports.every((slug) => canAccessSport(actor, slug)));
+  return permissionsOk && sportsOk;
+}
+
 export function countEnabledPermissions(permissions: AdminPermissions): number {
   return PERMISSION_LABELS.filter(({ key }) => permissions[key]).length;
 }
