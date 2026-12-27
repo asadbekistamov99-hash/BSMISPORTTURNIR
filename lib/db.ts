@@ -33,7 +33,9 @@ function createMockPrisma(): PrismaClient {
       let items = [...store];
       if (args?.where) {
         items = items.filter((item) =>
-          Object.entries(args.where).every(([k, v]) => item[k] === v),
+          Object.entries(args.where as RecordItem).every(([k, v]) =>
+            v?.notIn ? !v.notIn.includes(item[k]) : item[k] === v,
+          ),
         );
       }
       if (args?.orderBy?.createdAt === 'desc') {
@@ -86,7 +88,7 @@ function createMockPrisma(): PrismaClient {
       const idx = store.findIndex((item) =>
         Object.entries(args?.where ?? {}).every(([k, v]) => item[k] === v),
       );
-      if (idx === -1) throw new Error('Record not found');
+      if (idx === -1) throw Object.assign(new Error('Record not found'), { code: 'P2025' });
       store[idx] = { ...store[idx], ...(args?.data ?? {}), updatedAt: new Date() };
       return relations && args?.include ? relations(store[idx], args.include) : store[idx];
     },
@@ -216,6 +218,10 @@ async function withFastDbTimeout<T>(promise: Promise<T>, skipTimeout: boolean): 
 
 function createResilientDb(): PrismaClient {
   const databaseUrl = process.env.PRISMA_DATABASE_URL || process.env.POSTGRES_URL || process.env.DATABASE_URL;
+  // In production a database failure must surface: the mock would accept data and then lose it.
+  if (process.env.NODE_ENV === 'production') {
+    return new PrismaClient(databaseUrl ? { datasources: { db: { url: databaseUrl } } } : undefined);
+  }
   const mock = createMockPrisma();
   if (!databaseUrl || globalForPrisma.useMockOnly) return mock;
 

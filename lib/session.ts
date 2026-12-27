@@ -6,6 +6,7 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   findAdminStaffByLogin,
   hasPermission,
+  MIN_PASSWORD_LENGTH,
   normalizeLogin,
   recordStaffLogin,
   verifyStaffPasswordHash,
@@ -15,6 +16,8 @@ import {
 } from './admin-team';
 
 export const ADMIN_SESSION_COOKIE = 'bsmi_admin_session';
+
+export const SERVICE_UNAVAILABLE_ERROR = 'Hozir ma’lumotlar bazasi javob bermayapti. Birozdan keyin urinib ko‘ring.';
 
 type ClaimedAdmin = {
   login: string;
@@ -75,19 +78,11 @@ export async function getPrimaryAdminLogin(): Promise<string | null> {
 export async function getClaimedAdmin(): Promise<ClaimedAdmin | null> {
   if (hasEnvAdminConfigured()) return null;
   if (globalForAuth.bsmiClaimedAdmin) return globalForAuth.bsmiClaimedAdmin;
-  try {
-    const user = await db.user.findFirst({ where: { role: 'SUPER_ADMIN' } });
-    if (user?.email && user?.passwordHash) {
-      globalForAuth.bsmiClaimedAdmin = {
-        login: user.email,
-        passwordHash: user.passwordHash,
-      };
-      return globalForAuth.bsmiClaimedAdmin;
-    }
-  } catch {
-    // Ignore DB errors when checking claimed admin
-  }
-  return null;
+  // A database error must not look like "no admin yet": that would open first-admin setup to anyone.
+  const user = await db.user.findFirst({ where: { role: 'SUPER_ADMIN' } });
+  if (!user?.email || !user.passwordHash) return null;
+  globalForAuth.bsmiClaimedAdmin = { login: user.email, passwordHash: user.passwordHash };
+  return globalForAuth.bsmiClaimedAdmin;
 }
 
 export async function isSetupRequired(): Promise<boolean> {
@@ -104,23 +99,19 @@ export async function claimInitialAdmin(login: string, password: string): Promis
     return { ok: false, error: 'Admin hisobi allaqachon yaratilgan' };
   }
   const cleanLogin = login.trim();
-  if (cleanLogin.length < 3 || password.length < 6) {
-    return { ok: false, error: 'Login kamida 3 ta, parol kamida 6 ta belgidan iborat bo‘lishi kerak' };
+  if (cleanLogin.length < 3 || password.length < MIN_PASSWORD_LENGTH) {
+    return { ok: false, error: 'Login kamida 3 ta, parol kamida 10 ta belgidan iborat bo‘lishi kerak' };
   }
   const passwordHash = hashPassword(password);
+  await db.user.create({
+    data: {
+      email: cleanLogin,
+      name: 'BSMI Bosh Admin',
+      passwordHash,
+      role: 'SUPER_ADMIN',
+    },
+  });
   globalForAuth.bsmiClaimedAdmin = { login: cleanLogin, passwordHash };
-  try {
-    await db.user.create({
-      data: {
-        email: cleanLogin,
-        name: 'BSMI Bosh Admin',
-        passwordHash,
-        role: 'SUPER_ADMIN',
-      },
-    });
-  } catch {
-    // Keep in-memory claimed admin if DB insert fails
-  }
   return { ok: true };
 }
 
@@ -286,12 +277,17 @@ export async function authorizeAdminAction(
   request: Request,
   permission: AdminPermissionKey,
   options?: { sportSlug?: string | null; requireCsrf?: boolean },
-): Promise<{ ok: true; actor: AdminActor } | { ok: false; status: 401 | 403; error: string }> {
+): Promise<{ ok: true; actor: AdminActor } | { ok: false; status: 401 | 403 | 503; error: string }> {
   const requireCsrf = options?.requireCsrf ?? request.method !== 'GET';
   if (requireCsrf && !hasAdminCsrfHeaderOrOrigin(request)) {
     return { ok: false, status: 403, error: 'So‘rov tasdiqlanmadi (CSRF)' };
   }
-  const actor = await getAdminActorFromRequest(request);
+  let actor: AdminActor | null;
+  try {
+    actor = await getAdminActorFromRequest(request);
+  } catch {
+    return { ok: false, status: 503, error: SERVICE_UNAVAILABLE_ERROR };
+  }
   if (!actor) {
     return { ok: false, status: 401, error: 'Admin sessiyasi talab qilinadi' };
   }

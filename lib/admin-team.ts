@@ -10,6 +10,7 @@ import {
   getRoleLabelUz,
   hasPermission,
   isValidAdminRole,
+  MIN_PASSWORD_LENGTH,
   normalizeLogin,
   sanitizeAssignedSports,
   sanitizePermissions,
@@ -32,6 +33,7 @@ export {
   getRoleLabelUz,
   hasPermission,
   isValidAdminRole,
+  MIN_PASSWORD_LENGTH,
   normalizeLogin,
   sanitizeAssignedSports,
   sanitizePermissions,
@@ -106,80 +108,72 @@ function toPublicMember(entry: InternalStaffEntry): AdminStaffMember {
 // shortcut: scans all staff config logs, move staff config to its own table if they reach thousands.
 async function hydrateStaffFromDb(): Promise<void> {
   const map = getStaffMap();
-  try {
-    const [users, configLogs] = await Promise.all([
-      db.user.findMany({ orderBy: { createdAt: 'asc' } }),
-      db.auditLog.findMany({
-        where: { entityType: STAFF_CONFIG_ENTITY_TYPE },
-        orderBy: { createdAt: 'asc' },
-      }),
-    ]);
+  const [users, configLogs] = await Promise.all([
+    db.user.findMany({ orderBy: { createdAt: 'asc' } }),
+    db.auditLog.findMany({
+      where: { entityType: STAFF_CONFIG_ENTITY_TYPE },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ]);
 
-    const configByLogin = new Map<string, any>();
-    for (const log of configLogs) {
-      if (log.entityId && log.metadata && typeof log.metadata === 'object') {
-        configByLogin.set(normalizeLogin(String(log.entityId)), log.metadata);
-      }
+  const configByLogin = new Map<string, any>();
+  for (const log of configLogs) {
+    if (log.entityId && log.metadata && typeof log.metadata === 'object') {
+      configByLogin.set(normalizeLogin(String(log.entityId)), log.metadata);
     }
+  }
 
-    for (const [login, cfg] of Array.from(configByLogin)) {
-      if (cfg.deleted === true) map.delete(login);
-    }
+  for (const [login, cfg] of Array.from(configByLogin)) {
+    if (cfg.deleted === true) map.delete(login);
+  }
 
-    for (const user of users) {
-      const login = normalizeLogin(String(user.email || ''));
-      if (!login || !user.passwordHash) continue;
-      const cfg = configByLogin.get(login);
-      if (!cfg || cfg.deleted === true) continue;
-      const role: AdminRole = isValidAdminRole(cfg.role) ? cfg.role : 'ASSISTANT_ADMIN';
-      map.set(login, {
-        id: String(cfg.id || user.id),
-        login,
-        fullName: String(cfg.fullName || user.name || login),
-        role,
-        permissions: sanitizePermissions(role, cfg.permissions),
-        assignedSports: sanitizeAssignedSports(cfg.assignedSports),
-        status: cfg.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE',
-        notes: typeof cfg.notes === 'string' ? cfg.notes : '',
-        createdBy: typeof cfg.createdBy === 'string' ? cfg.createdBy : 'Bosh admin',
-        createdAt: String(cfg.createdAt || new Date(user.createdAt || Date.now()).toISOString()),
-        updatedAt: String(cfg.updatedAt || new Date(user.updatedAt || Date.now()).toISOString()),
-        lastLoginAt: typeof cfg.lastLoginAt === 'string' ? cfg.lastLoginAt : null,
-        passwordHash: String(user.passwordHash),
-      });
-    }
-  } catch {
-    // Keep current in-memory map if DB cannot be queried
+  for (const user of users) {
+    const login = normalizeLogin(String(user.email || ''));
+    if (!login || !user.passwordHash) continue;
+    const cfg = configByLogin.get(login);
+    if (!cfg || cfg.deleted === true) continue;
+    const role: AdminRole = isValidAdminRole(cfg.role) ? cfg.role : 'ASSISTANT_ADMIN';
+    map.set(login, {
+      id: String(cfg.id || user.id),
+      login,
+      fullName: String(cfg.fullName || user.name || login),
+      role,
+      permissions: sanitizePermissions(role, cfg.permissions),
+      assignedSports: sanitizeAssignedSports(cfg.assignedSports),
+      status: cfg.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE',
+      notes: typeof cfg.notes === 'string' ? cfg.notes : '',
+      createdBy: typeof cfg.createdBy === 'string' ? cfg.createdBy : 'Bosh admin',
+      createdAt: String(cfg.createdAt || new Date(user.createdAt || Date.now()).toISOString()),
+      updatedAt: String(cfg.updatedAt || new Date(user.updatedAt || Date.now()).toISOString()),
+      lastLoginAt: typeof cfg.lastLoginAt === 'string' ? cfg.lastLoginAt : null,
+      passwordHash: String(user.passwordHash),
+    });
   }
 }
 
 async function persistStaffConfigSnapshot(entry: InternalStaffEntry, deleted = false): Promise<void> {
-  try {
-    await db.auditLog.create({
-      data: {
-        action: deleted ? 'STAFF_PROFILE_DELETED' : 'STAFF_PROFILE_UPSERT',
-        entityType: STAFF_CONFIG_ENTITY_TYPE,
-        entityId: entry.login,
-        metadata: {
-          id: entry.id,
-          login: entry.login,
-          fullName: entry.fullName,
-          role: entry.role,
-          permissions: entry.permissions,
-          assignedSports: entry.assignedSports,
-          status: entry.status,
-          notes: entry.notes || '',
-          createdBy: entry.createdBy,
-          createdAt: entry.createdAt,
-          updatedAt: entry.updatedAt,
-          lastLoginAt: entry.lastLoginAt || null,
-          deleted,
-        },
+  await db.auditLog.create({
+    data: {
+      action: deleted ? 'STAFF_PROFILE_DELETED' : 'STAFF_PROFILE_UPSERT',
+      entityType: STAFF_CONFIG_ENTITY_TYPE,
+      entityId: entry.login,
+      metadata: {
+        id: entry.id,
+        login: entry.login,
+        fullName: entry.fullName,
+        role: entry.role,
+        permissions: entry.permissions,
+        assignedSports: entry.assignedSports,
+        status: entry.status,
+        notes: entry.notes || '',
+        createdBy: entry.createdBy,
+        createdAt: entry.createdAt,
+        updatedAt: entry.updatedAt,
+        lastLoginAt: entry.lastLoginAt || null,
+        deleted,
       },
-    });
-  } catch {
-    // Ignore DB persistence errors in fallback mode
-  }
+    },
+  });
 }
 
 export async function listAdminStaff(): Promise<AdminStaffMember[]> {
@@ -227,8 +221,8 @@ export async function createAdminStaffMember(input: {
   if (fullName.length < 2) {
     return { ok: false, error: 'Xodim ism-familiyasini kiriting (kamida 2 belgi)' };
   }
-  if (input.password.length < 6 || input.password.length > 72) {
-    return { ok: false, error: 'Parol 6 tadan 72 tagacha belgidan iborat bo‘lishi kerak' };
+  if (input.password.length < MIN_PASSWORD_LENGTH || input.password.length > 72) {
+    return { ok: false, error: 'Parol 10 tadan 72 tagacha belgidan iborat bo‘lishi kerak' };
   }
   if (input.primaryLoginReserved && normalizeLogin(input.primaryLoginReserved) === cleanLogin) {
     return { ok: false, error: 'Bu login asosiy Bosh admin tomonidan band qilingan' };
@@ -247,24 +241,20 @@ export async function createAdminStaffMember(input: {
   if (!canManageAccess(input.actor, { role, permissions, assignedSports })) return ACCESS_DENIED;
   const id = `staff-${randomBytes(6).toString('hex')}`;
 
-  try {
-    await db.user.upsert({
-      where: { email: cleanLogin },
-      create: {
-        email: cleanLogin,
-        name: fullName,
-        passwordHash,
-        role: mapAdminRoleToPrismaRole(role),
-      },
-      update: {
-        name: fullName,
-        passwordHash,
-        role: mapAdminRoleToPrismaRole(role),
-      },
-    });
-  } catch {
-    // Continue with in-memory map if db.user upsert fails
-  }
+  await db.user.upsert({
+    where: { email: cleanLogin },
+    create: {
+      email: cleanLogin,
+      name: fullName,
+      passwordHash,
+      role: mapAdminRoleToPrismaRole(role),
+    },
+    update: {
+      name: fullName,
+      passwordHash,
+      role: mapAdminRoleToPrismaRole(role),
+    },
+  });
 
   const entry: InternalStaffEntry = {
     id,
@@ -282,8 +272,8 @@ export async function createAdminStaffMember(input: {
     passwordHash,
   };
 
-  map.set(cleanLogin, entry);
   await persistStaffConfigSnapshot(entry, false);
+  map.set(cleanLogin, entry);
   return { ok: true, member: toPublicMember(entry) };
 }
 
@@ -344,8 +334,8 @@ export async function updateAdminStaffMember(
 
   let nextPasswordHash = existing.passwordHash;
   if (typeof patch.newPassword === 'string' && patch.newPassword.length > 0) {
-    if (patch.newPassword.length < 6 || patch.newPassword.length > 72) {
-      return { ok: false, error: 'Yangi parol 6 tadan 72 tagacha belgidan iborat bo‘lishi kerak' };
+    if (patch.newPassword.length < MIN_PASSWORD_LENGTH || patch.newPassword.length > 72) {
+      return { ok: false, error: 'Yangi parol 10 tadan 72 tagacha belgidan iborat bo‘lishi kerak' };
     }
     nextPasswordHash = hashStaffPassword(patch.newPassword);
   }
@@ -362,21 +352,17 @@ export async function updateAdminStaffMember(
     updatedAt: new Date().toISOString(),
   };
 
-  try {
-    await db.user.update({
-      where: { email: updated.login },
-      data: {
-        name: updated.fullName,
-        passwordHash: updated.passwordHash,
-        role: mapAdminRoleToPrismaRole(updated.role),
-      },
-    });
-  } catch {
-    // Ignore DB update failures
-  }
+  await db.user.update({
+    where: { email: updated.login },
+    data: {
+      name: updated.fullName,
+      passwordHash: updated.passwordHash,
+      role: mapAdminRoleToPrismaRole(updated.role),
+    },
+  });
 
-  getStaffMap().set(updated.login, updated);
   await persistStaffConfigSnapshot(updated, false);
+  getStaffMap().set(updated.login, updated);
   return { ok: true, member: toPublicMember(updated) };
 }
 
@@ -387,8 +373,8 @@ export async function recordStaffLogin(login: string): Promise<void> {
     ...existing,
     lastLoginAt: new Date().toISOString(),
   };
-  getStaffMap().set(updated.login, updated);
   await persistStaffConfigSnapshot(updated, false);
+  getStaffMap().set(updated.login, updated);
 }
 
 export async function deleteAdminStaffMember(
@@ -405,8 +391,8 @@ export async function deleteAdminStaffMember(
     return { ok: false, error: 'O‘z hisobingizni o‘chira olmaysiz' };
   }
 
-  getStaffMap().delete(existing.login);
   await persistStaffConfigSnapshot(existing, true);
+  getStaffMap().delete(existing.login);
   try {
     await db.user.delete({ where: { email: existing.login } });
   } catch {

@@ -3,12 +3,13 @@ import { db } from '@/lib/db';
 import {
   buildSessionCookieHeader,
   claimInitialAdmin,
+  SERVICE_UNAVAILABLE_ERROR,
   signSessionToken,
 } from '@/lib/session';
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const login = typeof body?.login === 'string' ? body.login : '';
     const password = typeof body?.password === 'string' ? body.password : '';
 
@@ -40,6 +41,6 @@ export async function POST(request: Request) {
     response.headers.set('Set-Cookie', buildSessionCookieHeader(request, token));
     return response;
   } catch {
-    return NextResponse.json({ error: 'Sozlashda xatolik yuz berdi' }, { status: 400 });
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
 }

@@ -1979,7 +1979,7 @@ export default function HomeClient({
               type="password"
               value={adminPassword}
               onChange={(e) => setAdminPassword(e.target.value)}
-              placeholder={setupRequired ? 'Parol (kamida 6 belgi)' : 'Parol'}
+              placeholder={setupRequired ? 'Parol (kamida 10 belgi)' : 'Parol'}
               autoComplete={setupRequired ? 'new-password' : 'current-password'}
               disabled={authLoading}
             />

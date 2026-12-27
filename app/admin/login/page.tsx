@@ -14,7 +14,11 @@ export default function AdminLoginPage() {
 
   useEffect(() => {
     fetch('/api/auth/login')
-      .then((r) => r.json())
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data?.error);
+        return data;
+      })
       .then((data) => {
         if (data?.authenticated) {
           window.location.assign('/admin');
@@ -22,7 +26,7 @@ export default function AdminLoginPage() {
         }
         setSetupRequired(Boolean(data?.setupRequired));
       })
-      .catch(() => {})
+      .catch((err) => setError(err?.message || 'Server bilan aloqa o‘rnatilmadi'))
       .finally(() => setChecking(false));
   }, []);
 
@@ -105,7 +109,7 @@ export default function AdminLoginPage() {
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder={setupRequired ? 'Parol (kamida 6 belgi)' : 'Parol'}
+          placeholder={setupRequired ? 'Parol (kamida 10 belgi)' : 'Parol'}
           autoComplete={setupRequired ? 'new-password' : 'current-password'}
           disabled={checking || submitting}
         />

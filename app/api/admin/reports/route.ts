@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { canAccessSport, getRoleLabelUz, isValidAdminRole } from '@/lib/admin-team';
 import type { TournamentBracket } from '@/lib/bracket';
 import { db } from '@/lib/db';
+import { RATE_LIMIT_ENTITY_TYPE } from '@/lib/rate-limit';
 import { authorizeAdminAction } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,11 @@ export async function GET(request: Request) {
     const [tournaments, registrations, auditLogs] = await Promise.all([
       db.tournament.findMany({ include: { sport: true }, orderBy: { createdAt: 'desc' } }),
       db.registration.findMany({ include: { tournament: { include: { sport: true } } } }),
-      db.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 200 }),
+      db.auditLog.findMany({
+        where: { entityType: { notIn: ['AdminStaffConfig', RATE_LIMIT_ENTITY_TYPE] } },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
     ]);
 
     const visibleTournaments = tournaments.filter((t: any) =>
@@ -73,7 +78,6 @@ export async function GET(request: Request) {
       { actorLogin: string; actorRole: string; actionsCount: number; lastActionAt: string; lastAction: string }
     >();
     for (const log of auditLogs as any[]) {
-      if (log.entityType === 'AdminStaffConfig') continue;
       const meta = (log.metadata && typeof log.metadata === 'object' ? log.metadata : {}) as Record<string, any>;
       const actorLogin = typeof meta.actorLogin === 'string' ? meta.actorLogin : typeof meta.login === 'string' ? meta.login : '';
       if (!actorLogin) continue;

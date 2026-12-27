@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getAdminActorFromRequest } from '@/lib/session';
+import { getAdminActorFromRequest, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const actor = await getAdminActorFromRequest(request);
-  if (!actor) {
-    return NextResponse.json({ authenticated: false }, { status: 401 });
+  try {
+    const actor = await getAdminActorFromRequest(request);
+    if (!actor) {
+      return NextResponse.json({ authenticated: false }, { status: 401 });
+    }
+    return NextResponse.json({ authenticated: true, actor });
+  } catch {
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
-  return NextResponse.json({ authenticated: true, actor });
 }

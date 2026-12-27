@@ -5,7 +5,7 @@ import {
   updateAdminStaffMember,
 } from '@/lib/admin-team';
 import { db } from '@/lib/db';
-import { authorizeAdminAction } from '@/lib/session';
+import { authorizeAdminAction, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -71,7 +71,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const result = await deleteAdminStaffMember(id, auth.actor);
+  const result = await deleteAdminStaffMember(id, auth.actor).catch(() => null);
+  if (!result) {
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
+  }
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status ?? 400 });
   }
