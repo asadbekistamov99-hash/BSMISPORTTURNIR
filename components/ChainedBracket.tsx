@@ -189,8 +189,9 @@ function ChainedBracketBase({
             {rounds.map((round, rIdx) => {
               const prevRound = rIdx > 0 ? rounds[rIdx - 1] : null;
               const prevEntryCount = prevRound?.entryCount ?? round.entryCount * 2;
-              const isRealRound = Boolean(bracket?.rounds[rIdx]);
-              const canPickInRound = Boolean(onPickWinner) && isRealRound && !disabled;
+              // Earlier winners are locked: the next round is already built from them.
+              const isLatestRound = bracket?.rounds.length === rIdx + 1;
+              const canPickInRound = Boolean(onPickWinner) && isLatestRound && !disabled;
 
               return (
                 <div key={round.roundNumber} className="chain-round-wrap">
