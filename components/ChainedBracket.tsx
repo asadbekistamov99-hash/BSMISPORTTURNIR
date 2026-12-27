@@ -205,7 +205,9 @@ function ChainedBracketBase({
                         m.a ||
                         (rIdx === 0
                           ? `${seedA}-o‘rin · Jamoa/Sportchi`
-                          : `${prevEntryCount}/1 #${mIdx * 2 + 1} g‘olibi`);
+                          : m.isBye
+                            ? 'Raqibsiz o‘tuvchi'
+                            : `${prevEntryCount}/1 #${mIdx * 2 + 1} g‘olibi`);
                       const labelB = m.b
                         ? m.b
                         : m.isBye
@@ -290,27 +292,34 @@ function ChainedBracketBase({
                       viewBox={`0 0 ${dims.connWidth} ${totalHeight}`}
                       aria-hidden="true"
                     >
-                      {rounds[rIdx + 1].matches.map((_, nextIdx) => {
+                      {rounds[rIdx + 1].matches.map((next, nextIdx) => {
                         const targetY = yCenters[rIdx + 1][nextIdx];
-                        const yA = yCenters[rIdx][2 * nextIdx];
-                        const yB = yCenters[rIdx][2 * nextIdx + 1];
-                        const feederA = round.matches[2 * nextIdx];
-                        const feederB = round.matches[2 * nextIdx + 1];
+                        // A fair bye can move a winner to another match, so follow the name first.
+                        const feederOf = (name: string | null, fallback: number) => {
+                          if (!name || round.matches[fallback]?.winner === name) return fallback;
+                          const found = round.matches.findIndex((m) => m.winner === name);
+                          return found >= 0 ? found : fallback;
+                        };
+                        const idxA = feederOf(next.a, 2 * nextIdx);
+                        const idxB = feederOf(next.b, 2 * nextIdx + 1);
+                        const yA = yCenters[rIdx][idxA];
+                        const yB = yCenters[rIdx][idxB];
                         const midX = dims.connWidth / 2;
 
                         if (typeof yB !== 'number') {
-                          const litA = Boolean(feederA?.winner);
+                          const litA = Boolean(next.a);
+                          const turnX = midX + 10;
                           return (
                             <path
                               key={`c-${rIdx}-${nextIdx}`}
-                              d={`M 0 ${yA} H ${dims.connWidth}`}
+                              d={yA === targetY ? `M 0 ${yA} H ${dims.connWidth}` : `M 0 ${yA} H ${turnX} V ${targetY} H ${dims.connWidth}`}
                               className={litA ? 'chain-line lit' : 'chain-line'}
                             />
                           );
                         }
 
-                        const litA = Boolean(feederA?.winner);
-                        const litB = Boolean(feederB?.winner);
+                        const litA = Boolean(next.a);
+                        const litB = Boolean(next.b);
                         const litOut = litA || litB;
 
                         return (

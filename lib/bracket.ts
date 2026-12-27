@@ -181,8 +181,10 @@ export function buildProjectedRounds(
         const feederA = prev.matches[2 * i];
         const feederB = prev.matches[2 * i + 1];
         const isBye = !feederB;
-        const a = feederA?.winner ?? null;
-        const b = feederB?.winner ?? null;
+        // Who skips an odd round is known only when the round before it ends.
+        const known = nextEntryCount % 2 === 0;
+        const a = known ? (feederA?.winner ?? null) : null;
+        const b = known ? (feederB?.winner ?? null) : null;
         projectedMatches.push({
           id: `r${roundNumber}-m${i + 1}`,
           roundNumber,
@@ -209,6 +211,18 @@ export function buildProjectedRounds(
   return rounds;
 }
 
+/** The last name of an odd round skips it, so put there someone who has skipped the fewest rounds. */
+function giveByeFairly(names: string[], rounds: BracketRound[]): string[] {
+  if (names.length % 2 === 0) return names;
+  const byes = (name: string) => rounds.filter((r) => r.matches.some((m) => m.isBye && m.a === name)).length;
+  const out = [...names];
+  const last = out.length - 1;
+  let pick = last;
+  for (let i = last - 1; i >= 0; i--) if (byes(out[i]) < byes(out[pick])) pick = i;
+  [out[pick], out[last]] = [out[last], out[pick]];
+  return out;
+}
+
 export function advanceBracketIfReady(bracket: TournamentBracket): TournamentBracket {
   const cloned: TournamentBracket = {
     ...bracket,
@@ -232,7 +246,7 @@ export function advanceBracketIfReady(bracket: TournamentBracket): TournamentBra
 
   if (winners.length > 1) {
     const nextRoundNumber = activeRound.roundNumber + 1;
-    const nextRound = buildRoundMatches(winners, nextRoundNumber);
+    const nextRound = buildRoundMatches(giveByeFairly(winners, cloned.rounds), nextRoundNumber);
     cloned.rounds.push(nextRound);
     cloned.currentRound = nextRoundNumber;
   }

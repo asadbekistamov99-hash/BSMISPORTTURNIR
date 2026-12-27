@@ -33,6 +33,41 @@ describe('single elimination bracket', () => {
     expect(bracket.rounds.map((r) => r.entryCount)).toEqual([36, 18, 9, 5, 3, 2]);
   });
 
+  it('gives a bye only to someone with the fewest byes so far', () => {
+    for (let size = 2; size <= 70; size++) {
+      const names = Array.from({ length: size }, (_, i) => `p${i}`);
+      // Worst case first: whoever had a bye keeps winning. Then the last and the first side always win.
+      for (const rule of ['bye', 'last', 'first']) {
+        const byes = new Map(names.map((n) => [n, 0]));
+        let bracket = createInitialBracket(names);
+        let played = 0;
+        while (true) {
+          const round = bracket.rounds[bracket.rounds.length - 1];
+          const entered = round.matches.flatMap((m) => [m.a, m.b]).filter((n): n is string => Boolean(n));
+          expect(new Set(entered).size).toBe(round.entryCount);
+          const skipped = round.matches.find((m) => m.isBye)?.a;
+          if (skipped) {
+            expect(byes.get(skipped)).toBe(Math.min(...entered.map((n) => byes.get(n)!)));
+            byes.set(skipped, byes.get(skipped)! + 1);
+          }
+          for (const m of round.matches.filter((x) => !x.isBye)) {
+            const bWins = rule === 'last' || (rule === 'bye' && byes.get(m.b!)! > byes.get(m.a!)!);
+            bracket = recordMatchWinner(bracket, m.id, bWins ? m.b! : m.a!);
+            played++;
+          }
+          if (bracket.champion) break;
+        }
+        expect(played).toBe(size - 1);
+        expect(Math.max(...Array.from(byes.values()))).toBeLessThanOrEqual(2);
+      }
+    }
+  });
+
+  it('does not announce who skips the next round before this one ends', () => {
+    const bracket = recordMatchWinner(createInitialBracket(['a', 'b', 'c', 'd', 'e']), 'r1-m1', 'a');
+    expect(buildProjectedRounds(bracket, 5)[1].matches.flatMap((m) => [m.a, m.b])).toEqual([null, null, null, null]);
+  });
+
   it('never invents a score', () => {
     const [match, bye] = createInitialBracket(['a', 'b', 'c']).rounds[0].matches;
     expect(bye).toMatchObject({ winner: 'c', scoreA: null, scoreB: null });
