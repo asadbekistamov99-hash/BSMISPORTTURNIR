@@ -711,7 +711,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                 <option value="ALL">Barcha turnirlar ({registrations.length})</option>
                 {scopedItems.map((t) => (
                   <option value={t.id} key={t.id}>
-                    {t.name} ({t.approvedCount ?? 0})
+                    {t.name} ({registrations.filter((r) => r.tournamentId === t.id).length})
                   </option>
                 ))}
               </select>

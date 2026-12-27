@@ -1286,7 +1286,9 @@ export default function HomeClient({
               <p className="tabular-nums">
                 <Users size={15} /> {activeRoster.length} ta tasdiqlangan{' '}
                 {activeTournament?.sport?.isTeam ? 'jamoa' : 'sportchi'} &nbsp; <span>•</span> &nbsp;{' '}
-                {activeBracket
+                {activeBracket?.champion
+                  ? 'Turnir yakunlandi'
+                  : activeBracket
                   ? `${activeBracket.rounds.length}-bosqich (${activeEntryCount} ta qoldi)`
                   : 'Qur’a hali o‘tkazilmagan'}
               </p>
