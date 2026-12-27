@@ -64,12 +64,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!hasAdminCsrfHeaderOrOrigin(request)) {
     return NextResponse.json({ error: 'So‘rov tasdiqlanmadi (CSRF)' }, { status: 403 });
   }
-  const actor = await getAdminActorFromRequest(request);
-  if (!actor) {
-    return NextResponse.json({ error: 'Admin sessiyasi talab qilinadi' }, { status: 401 });
-  }
 
   try {
+    const actor = await getAdminActorFromRequest(request);
+    if (!actor) {
+      return NextResponse.json({ error: 'Admin sessiyasi talab qilinadi' }, { status: 401 });
+    }
+
     const body = await request.json();
     const action = typeof body?.action === 'string' ? body.action : '';
 
@@ -99,11 +100,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         ? (tournament.rules as Record<string, any>)
         : {};
 
+    // Fails when another admin changed the bracket after it was read, so no result is overwritten.
+    const unchanged = { id, updatedAt: tournament.updatedAt };
+
     if (action === 'RESET_TOURNAMENT') {
       const nextRules = { ...existingRules };
       delete nextRules.bracket;
       const updated = await db.tournament.update({
-        where: { id },
+        where: unchanged,
         data: { status: 'DRAW_READY', rules: nextRules },
       });
 
@@ -174,7 +178,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const nextStatus = nextBracket.champion ? 'COMPLETED' : 'IN_PROGRESS';
     const updated = await db.tournament.update({
-      where: { id },
+      where: unchanged,
       data: {
         status: nextStatus as any,
         rules: { ...existingRules, bracket: nextBracket },
@@ -221,7 +225,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     return NextResponse.json({ tournament: updated, bracket: nextBracket });
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'P2025') {
+      return NextResponse.json(
+        { error: 'Turnirni hozirgina boshqa admin o‘zgartirdi. Sahifani yangilab, qayta urinib ko‘ring.' },
+        { status: 409 },
+      );
+    }
     return NextResponse.json({ error: 'Natijani saqlashda xatolik yuz berdi' }, { status: 500 });
   }
 }
