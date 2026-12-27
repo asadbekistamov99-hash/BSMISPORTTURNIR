@@ -7,7 +7,8 @@ import {
 import { db } from '@/lib/db';
 import { authorizeAdminAction } from '@/lib/session';
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const auth = await authorizeAdminAction(request, 'manageTeam');
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -28,7 +29,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       newPassword: typeof body?.newPassword === 'string' ? body.newPassword : undefined,
     };
 
-    const result = await updateAdminStaffMember(params.id, patch, auth.actor.login);
+    const result = await updateAdminStaffMember(id, patch, auth.actor.login);
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
@@ -63,13 +64,14 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   }
 }
 
-export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const auth = await authorizeAdminAction(request, 'manageTeam');
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const result = await deleteAdminStaffMember(params.id, auth.actor.login);
+  const result = await deleteAdminStaffMember(id, auth.actor.login);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
