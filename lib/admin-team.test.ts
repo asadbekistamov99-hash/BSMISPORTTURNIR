@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   canAccessSport,
@@ -12,9 +12,11 @@ import {
   verifyStaffPasswordHash,
   type AdminActor,
 } from './admin-team';
+import { db } from './db';
 import {
   ADMIN_SESSION_COOKIE,
   authorizeAdminAction,
+  getAdminActorFromToken,
   signSessionToken,
   verifyAdminCredentials,
 } from './session';
@@ -76,7 +78,7 @@ describe('admin team RBAC and credentials', () => {
     expect(loginOk.ok).toBe(true);
     expect(loginOk.role).toBe('REFEREE');
 
-    const token = signSessionToken(uniqueLogin);
+    const token = await signSessionToken(uniqueLogin);
     const makeReq = (method = 'POST', withCsrf = true) =>
       new Request('http://127.0.0.1:3000/api/test', {
         method,
@@ -125,5 +127,56 @@ describe('admin team RBAC and credentials', () => {
     // Clean up
     const deleted = await deleteAdminStaffMember(created.member.id, 'superadmin');
     expect(deleted.ok).toBe(true);
+  });
+
+  it('ends old sessions on password change and on expiry', async () => {
+    const login = `session.test.${Date.now()}`;
+    const created = await createAdminStaffMember({
+      login,
+      password: 'FirstPass11',
+      fullName: 'Test Sessiya',
+      role: 'REPORTER',
+      createdBy: 'superadmin',
+    });
+    if (!created.ok) throw new Error(created.error);
+
+    const oldToken = await signSessionToken(login);
+    await updateAdminStaffMember(created.member.id, { notes: 'edited' }, 'superadmin');
+    expect((await getAdminActorFromToken(oldToken))?.login).toBe(login);
+
+    await updateAdminStaffMember(created.member.id, { newPassword: 'SecondPass22' }, 'superadmin');
+    expect(await getAdminActorFromToken(oldToken)).toBeNull();
+
+    const newToken = await signSessionToken(login);
+    expect((await getAdminActorFromToken(newToken))?.login).toBe(login);
+    const [name, expiresAt, sig] = newToken.split('.');
+    expect(await getAdminActorFromToken(`${name}.${Number(expiresAt) + 1}.${sig}`)).toBeNull();
+
+    vi.useFakeTimers({ now: Number(expiresAt) + 1, toFake: ['Date'] });
+    try {
+      expect(await getAdminActorFromToken(newToken)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Password changed by another server instance: only the database knows about it.
+    await db.user.update({ where: { email: login }, data: { passwordHash: hashStaffPassword('ThirdPass33') } });
+    expect(await getAdminActorFromToken(newToken)).toBeNull();
+    expect((await verifyAdminCredentials(login, 'SecondPass22')).ok).toBe(false);
+
+    await deleteAdminStaffMember(created.member.id, 'superadmin');
+  });
+
+  it('ties the primary admin session to the configured password', async () => {
+    vi.stubEnv('ADMIN_LOGIN', 'primary.test');
+    vi.stubEnv('ADMIN_PASSWORD', 'before-change');
+    try {
+      const token = await signSessionToken('primary.test');
+      expect((await getAdminActorFromToken(token))?.isPrimarySuperAdmin).toBe(true);
+      vi.stubEnv('ADMIN_PASSWORD', 'after-change');
+      expect(await getAdminActorFromToken(token)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

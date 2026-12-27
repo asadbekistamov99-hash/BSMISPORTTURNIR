@@ -166,6 +166,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
   const [activeBracket, setActiveBracket] = useState<TournamentBracket | null>(null);
   const [activeParticipants, setActiveParticipants] = useState<MatchDetailParticipant[]>([]);
   const [matchBusy, setMatchBusy] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const [regTournamentFilter, setRegTournamentFilter] = useState('ALL');
   const [regStatusFilter, setRegStatusFilter] = useState('ALL');
@@ -797,12 +798,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                         type="button"
                         className="btn outline"
                         disabled={matchBusy}
-                        onClick={() =>
-                          runMatchAction(
-                            { action: 'RESET_TOURNAMENT' },
-                            'Turnir 0-holatga qaytarildi (36 ta ishtirokchi qur’aga tayyor)',
-                          )
-                        }
+                        onClick={() => setResetOpen(true)}
                       >
                         <RotateCcw size={14} /> Qayta boshlash (0 holatga)
                       </button>
@@ -1019,6 +1015,43 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
           </Panel>
         )}
       </section>
+
+      {resetOpen && (
+        <div className="overlay">
+          <div className="modal login">
+            <button type="button" className="close" onClick={() => setResetOpen(false)} aria-label="Yopish">
+              ×
+            </button>
+            <RotateCcw size={28} className="gold-text" />
+            <h2>
+              Turnirni <em>qayta boshlash</em>
+            </h2>
+            <p className="muted">
+              <strong>{scopedItems.find((t) => t.id === selectedTournamentId)?.name}</strong> turnirining qur’asi va
+              barcha natijalari o‘chiriladi. Ularni qaytarib bo‘lmaydi. Davom etasizmi?
+            </p>
+            <div className="staff-modal-actions">
+              <button type="button" className="btn outline" onClick={() => setResetOpen(false)} disabled={matchBusy}>
+                Bekor qilish
+              </button>
+              <button
+                type="button"
+                className="reject"
+                disabled={matchBusy}
+                onClick={async () => {
+                  await runMatchAction(
+                    { action: 'RESET_TOURNAMENT' },
+                    'Turnir 0-holatga qaytarildi (36 ta ishtirokchi qur’aga tayyor)',
+                  );
+                  setResetOpen(false);
+                }}
+              >
+                {matchBusy ? 'O‘chirilmoqda...' : 'Ha, qayta boshlash'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showCreate && canManageTournaments && (
         <div className="overlay">

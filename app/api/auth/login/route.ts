@@ -36,7 +36,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: verified.error || 'Login yoki parol noto‘g‘ri' }, { status: 401 });
     }
 
-    const token = signSessionToken(verified.login);
+    const token = await signSessionToken(verified.login);
     try {
       await db.auditLog.create({
         data: {
