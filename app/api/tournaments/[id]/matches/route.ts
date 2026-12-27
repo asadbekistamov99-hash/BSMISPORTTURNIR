@@ -10,6 +10,9 @@ import { getAdminActorFromRequest, hasAdminCsrfHeaderOrOrigin } from '@/lib/sess
 
 export const dynamic = 'force-dynamic';
 
+const isScore = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 99999;
+
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
@@ -140,10 +143,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (action === 'PICK_WINNER') {
       const matchId = typeof body?.matchId === 'string' ? body.matchId : '';
       const winner = typeof body?.winner === 'string' ? body.winner : '';
-      const scoreA = typeof body?.scoreA === 'number' ? body.scoreA : undefined;
-      const scoreB = typeof body?.scoreB === 'number' ? body.scoreB : undefined;
+      const { scoreA, scoreB } = body ?? {};
       if (!matchId || !winner) {
         return NextResponse.json({ error: 'matchId va winner majburiy' }, { status: 400 });
+      }
+      if ((scoreA ?? null) !== null || (scoreB ?? null) !== null) {
+        if (!isScore(scoreA) || !isScore(scoreB)) {
+          return NextResponse.json(
+            { error: 'Hisob ikkala tomon uchun ham 0 yoki undan katta son bo‘lishi kerak' },
+            { status: 400 },
+          );
+        }
+        // Equal scores are fine (penalties, tie-breaks). In running the score is a time, so lower wins.
+        const match = currentBracket.rounds.flatMap((r) => r.matches).find((m) => m.id === matchId);
+        const winnerLead = winner === match?.a ? scoreA - scoreB : scoreB - scoreA;
+        if (sportSlug === 'yugurish' ? winnerLead > 0 : winnerLead < 0) {
+          return NextResponse.json({ error: 'Hisob tanlangan g‘olibga mos emas' }, { status: 400 });
+        }
       }
       nextBracket = recordMatchWinner(currentBracket, matchId, winner, scoreA, scoreB);
     } else {
@@ -160,7 +176,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
 
     const roundAdvanced = nextBracket.rounds.length > currentBracket.rounds.length;
-    if (nextBracket.champion) {
+    const championDecided = Boolean(nextBracket.champion) && nextBracket.champion !== currentBracket.champion;
+    if (championDecided) {
       pushNotification({
         category: 'STATUS',
         title: `Chempion aniqlandi: ${tournament.name}`,
@@ -182,7 +199,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     try {
       await db.auditLog.create({
         data: {
-          action: nextBracket.champion ? 'TOURNAMENT_COMPLETED' : 'ROUND_UPDATED',
+          action: championDecided ? 'TOURNAMENT_COMPLETED' : 'ROUND_UPDATED',
           entityType: 'Tournament',
           entityId: id,
           metadata: {

@@ -40,6 +40,13 @@ describe('single elimination bracket', () => {
       recordMatchWinner(createInitialBracket(['a', 'b', 'c']), match.id, 'b', ...score).rounds[0].matches[0];
     expect(pick()).toMatchObject({ winner: 'b', status: 'COMPLETED', scoreA: null, scoreB: null });
     expect(pick(0, 3)).toMatchObject({ winner: 'b', scoreA: 0, scoreB: 3 });
+
+    const scored = recordMatchWinner(createInitialBracket(['a', 'b', 'c']), match.id, 'b', 0, 3);
+    const again = (winner: string, ...score: null[]) =>
+      recordMatchWinner(scored, match.id, winner, ...score).rounds[0].matches[0];
+    expect(again('b')).toMatchObject({ scoreA: 0, scoreB: 3 });
+    expect(again('b', null, null)).toMatchObject({ scoreA: null, scoreB: null });
+    expect(again('a')).toMatchObject({ winner: 'a', scoreA: null, scoreB: null });
   });
 
   it('derives stage steps from the real number of entries', () => {

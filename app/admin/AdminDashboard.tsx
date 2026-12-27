@@ -20,7 +20,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { getStageSteps, type TournamentBracket } from '@/lib/bracket';
+import { getStageSteps, type BracketRound, type TournamentBracket } from '@/lib/bracket';
 import ChainedBracket from '@/components/ChainedBracket';
 import { sportRules } from '@/lib/sports';
 import {
@@ -31,6 +31,7 @@ import {
   type AdminActor,
 } from '@/lib/admin-roles';
 import AdminTeamTab from './AdminTeamTab';
+import MatchScoreCard from './MatchScoreCard';
 import AdminReportsTab from './AdminReportsTab';
 
 type Tournament = {
@@ -414,6 +415,28 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
     : activeParticipants.length;
   const entryTotal = activeBracket?.totalEntries ?? activeParticipants.length;
   const stageSteps = getStageSteps(entryTotal);
+
+  const selectedSportSlug = scopedItems.find((t) => t.id === selectedTournamentId)?.sport?.slug;
+  const resultLabel = sportRules.find((s) => s.slug === selectedSportSlug)?.resultLabel ?? 'Natija';
+  const renderScoreCards = (round: BracketRound, winnerLocked: boolean) => (
+    <div className="admin-match-grid">
+      {round.matches.map((m) => (
+        <MatchScoreCard
+          key={`${selectedTournamentId}-${m.id}-${m.scoreA}-${m.scoreB}`}
+          match={m}
+          resultLabel={resultLabel}
+          winnerLocked={winnerLocked}
+          busy={matchBusy}
+          onSave={(winner, scoreA, scoreB) =>
+            runMatchAction(
+              { action: 'PICK_WINNER', matchId: m.id, winner, scoreA, scoreB },
+              winner === m.winner ? 'Hisob saqlandi' : `${winner} g‘olib deb belgilandi`,
+            )
+          }
+        />
+      ))}
+    </div>
+  );
 
   const sectionIcon = (id: SectionKey) => {
     switch (id) {
@@ -838,52 +861,27 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                   </div>
                 )}
 
-                {currentRound && !activeBracket.champion && canScoreMatches && (
-                  <Panel title={`${currentRound.label} — G‘oliblarni belgilang`}>
-                    <div className="admin-match-grid">
-                      {currentRound.matches.map((m) => (
-                        <div className="admin-match-card" key={m.id}>
-                          <div className="admin-match-head tabular-nums">
-                            <span>Uchrashuv #{m.matchNumber}</span>
-                            <span className={`status ${m.status.toLowerCase()}`}>
-                              {m.isBye ? 'BYE' : m.status === 'COMPLETED' ? 'YAKUNLANDI' : 'KUTILMOQDA'}
-                            </span>
-                          </div>
-                          <div className="admin-match-sides">
-                            <button
-                              type="button"
-                              disabled={m.isBye || !m.a || matchBusy}
-                              className={`pick-side ${m.winner === m.a ? 'picked-winner' : ''}`}
-                              onClick={() =>
-                                m.a &&
-                                runMatchAction(
-                                  { action: 'PICK_WINNER', matchId: m.id, winner: m.a },
-                                  `${m.a} g‘olib deb belgilandi`,
-                                )
-                              }
-                            >
-                              <span>{m.a || 'TBD'}</span>
-                              <b className="tabular-nums">{m.scoreA ?? (m.winner && m.winner !== m.a ? '—' : 'G‘olib')}</b>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={m.isBye || !m.b || matchBusy}
-                              className={`pick-side ${m.winner === m.b ? 'picked-winner' : ''}`}
-                              onClick={() =>
-                                m.b &&
-                                runMatchAction(
-                                  { action: 'PICK_WINNER', matchId: m.id, winner: m.b },
-                                  `${m.b} g‘olib deb belgilandi`,
-                                )
-                              }
-                            >
-                              <span>{m.b || (m.isBye ? 'Avtomatik o‘tdi' : 'TBD')}</span>
-                              <b className="tabular-nums">{m.isBye ? '—' : m.scoreB ?? (m.winner && m.winner !== m.b ? '—' : 'G‘olib')}</b>
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                {currentRound && canScoreMatches && (
+                  <Panel title={`${currentRound.label} — Hisob va g‘olib`}>
+                    <p className="score-hint">
+                      Avval hisobni ({resultLabel.toLowerCase()}) yozing, keyin g‘olibni bosing. Hisob noma’lum bo‘lsa, bo‘sh
+                      qoldiring.
+                    </p>
+                    {renderScoreCards(currentRound, false)}
+                    {activeBracket.rounds.length > 1 && (
+                      <details className="score-previous">
+                        <summary>Oldingi bosqichlar hisobini to‘g‘rilash</summary>
+                        {activeBracket.rounds
+                          .slice(0, -1)
+                          .reverse()
+                          .map((round) => (
+                            <section key={round.roundNumber}>
+                              <h4>{round.label}</h4>
+                              {renderScoreCards(round, true)}
+                            </section>
+                          ))}
+                      </details>
+                    )}
                   </Panel>
                 )}
 

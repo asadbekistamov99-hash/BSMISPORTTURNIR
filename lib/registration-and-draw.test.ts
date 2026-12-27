@@ -85,4 +85,33 @@ describe('draw', () => {
     expect((await act('RESET_TOURNAMENT')).status).toBe(200);
     expect((await runDraw()).status).toBe(201);
   });
+
+  it.each([
+    ['futbol', 3, 1],
+    ['yugurish', 11.8, 12.4],
+  ])('stores only a score that fits the picked winner (%s)', async (sport, best, worst) => {
+    const id = await createTournament(sport, 2);
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    expect((await draw(post('/api/draw', { tournamentId: id }, headers))).status).toBe(201);
+    const final = async () => ((await db.tournament.findUnique({ where: { id } }))?.rules as any).bracket.rounds[0].matches[0];
+    const { id: matchId, b: winner } = await final();
+    const pick = async (scoreA: unknown, scoreB: unknown) =>
+      (
+        await matchAction(post(`/api/tournaments/${id}/matches`, { action: 'PICK_WINNER', matchId, winner, scoreA, scoreB }, headers), {
+          params: Promise.resolve({ id }),
+        })
+      ).status;
+
+    for (const [a, b] of [[best, worst], [best, null], [-1, best], ['1', best], [1, 1e9]]) {
+      expect(await pick(a, b)).toBe(400);
+    }
+    expect((await final()).winner).toBeNull();
+
+    expect(await pick(worst, best)).toBe(200);
+    expect(await final()).toMatchObject({ winner, scoreA: worst, scoreB: best });
+    const notified = buildReminderFeed().notifications.length;
+    expect(await pick(best, best)).toBe(200);
+    expect(await final()).toMatchObject({ winner, scoreA: best, scoreB: best });
+    expect(buildReminderFeed().notifications.length).toBe(notified);
+  });
 });
