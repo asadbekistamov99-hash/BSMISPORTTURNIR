@@ -867,7 +867,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                   <div className="champion-banner">
                     <Trophy size={24} />
                     <div>
-                      <small>TURNIR CHEMPIONI ANIQlandi</small>
+                      <small>TURNIR CHEMPIONI ANIQLANDI</small>
                       <strong>{activeBracket.champion}</strong>
                     </div>
                   </div>
