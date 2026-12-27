@@ -29,9 +29,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       newPassword: typeof body?.newPassword === 'string' ? body.newPassword : undefined,
     };
 
-    const result = await updateAdminStaffMember(id, patch, auth.actor.login);
+    const result = await updateAdminStaffMember(id, patch, auth.actor);
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: 400 });
+      return NextResponse.json({ error: result.error }, { status: result.status ?? 400 });
     }
 
     try {
@@ -71,9 +71,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const result = await deleteAdminStaffMember(id, auth.actor.login);
+  const result = await deleteAdminStaffMember(id, auth.actor);
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 400 });
+    return NextResponse.json({ error: result.error }, { status: result.status ?? 400 });
   }
 
   try {
