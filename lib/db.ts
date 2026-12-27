@@ -1,12 +1,10 @@
 import { PrismaClient } from '@prisma/client';
-import { generateGuestEntriesForSport } from './guest-seeds';
 import { sportRules } from './sports';
 
 type RecordItem = Record<string, any>;
 
 function createMockPrisma(): PrismaClient {
   console.warn('[AI Studio] Database not connected — using in-memory mock');
-  const now = new Date();
   const sports: RecordItem[] = sportRules.map((s) => ({
     id: s.slug,
     slug: s.slug,
@@ -17,43 +15,6 @@ function createMockPrisma(): PrismaClient {
   const tournaments: RecordItem[] = [];
   const participants: RecordItem[] = [];
   const registrations: RecordItem[] = [];
-
-  sportRules.forEach((sport, sIdx) => {
-    const tournamentId = `bsmi-${sport.slug}-2025`;
-    tournaments.push({
-      id: tournamentId,
-      name: `BSMI ${sport.nameUz.toUpperCase()} KUBOGI`,
-      sportId: sport.slug,
-      status: 'DRAW_READY',
-      rules: {},
-      createdAt: new Date(now.getTime() - (sportRules.length - sIdx) * 60_000),
-      updatedAt: now,
-    });
-
-    const entries = generateGuestEntriesForSport(sport.slug, sport.isTeam, 36);
-    entries.forEach((entry, pIdx) => {
-      const participantId = `guest-${sport.slug}-${pIdx + 1}`;
-      participants.push({
-        id: participantId,
-        userId: null,
-        firstName: entry.firstName,
-        lastName: entry.lastName,
-        faculty: entry.faculty,
-        course: entry.course,
-        consentAt: now,
-        createdAt: new Date(now.getTime() - (36 - pIdx) * 1_000),
-      });
-      registrations.push({
-        id: `reg-${sport.slug}-${pIdx + 1}`,
-        tournamentId,
-        participantId,
-        status: 'APPROVED',
-        createdAt: new Date(now.getTime() - (36 - pIdx) * 1_000),
-        updatedAt: now,
-      });
-    });
-  });
-
   const users: RecordItem[] = [];
   const drawSessions: RecordItem[] = [];
   const drawEvents: RecordItem[] = [];

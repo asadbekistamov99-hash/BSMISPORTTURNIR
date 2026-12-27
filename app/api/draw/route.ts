@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { createInitialBracket, securePick } from '@/lib/bracket';
 import { canAccessSport } from '@/lib/admin-team';
-import { pushNotification, syncTournamentSchedules } from '@/lib/notifications';
+import { pushNotification } from '@/lib/notifications';
 import { authorizeAdminAction, getAdminActorFromRequest } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -91,8 +91,6 @@ export async function POST(request: Request) {
         shuffled,
         tournamentName: tournament?.name || 'Turnir',
         sportSlug: (existingTournament as any)?.sport?.slug || '',
-        sportName: (existingTournament as any)?.sport?.nameUz || 'Sport',
-        isTeam: Boolean((existingTournament as any)?.sport?.isTeam),
       };
     });
     if (!result) {
@@ -102,22 +100,10 @@ export async function POST(request: Request) {
       );
     }
 
-    if (bracket.rounds[0]) {
-      syncTournamentSchedules({
-        tournamentId,
-        tournamentName: result.tournamentName,
-        sportSlug: result.sportSlug || 'futbol',
-        sportName: result.sportName,
-        isTeam: result.isTeam,
-        roundLabel: bracket.rounds[0].label,
-        matches: bracket.rounds[0].matches,
-      });
-    }
-
     pushNotification({
       category: 'MATCH',
       title: `Qur’a yakunlandi: ${result.tournamentName}`,
-      message: `${shuffled.length} ta ishtirokchi uchun 1-bosqich (${firstRoundCount} ta juftlik) va 1 kun / yarim kun / 1 soat / 5 daqiqalik eslatmalar shakllantirildi.`,
+      message: `${shuffled.length} ta ishtirokchi uchun 1-bosqich juftliklari (${firstRoundCount} ta) shakllantirildi.`,
       href: result.sportSlug ? `/sports/${result.sportSlug}` : '#results',
       sportSlug: result.sportSlug || undefined,
     });

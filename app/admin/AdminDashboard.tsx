@@ -21,7 +21,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import type { TournamentBracket } from '@/lib/bracket';
+import { getStageSteps, type TournamentBracket } from '@/lib/bracket';
 import ChainedBracket from '@/components/ChainedBracket';
 import { sportRules } from '@/lib/sports';
 import {
@@ -109,7 +109,6 @@ const statusOptions = [
   ['COMPLETED', 'Yakunlangan'],
 ] as const;
 
-const STAGE_STEPS = [36, 18, 9, 5, 3, 2, 1] as const;
 
 export default function AdminDashboard({ initialActor }: { initialActor: AdminActor }) {
   const actor = initialActor;
@@ -414,6 +413,8 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
       ? 1
       : (currentRound?.entryCount ?? activeParticipants.length)
     : activeParticipants.length;
+  const entryTotal = activeBracket?.totalEntries ?? activeParticipants.length;
+  const stageSteps = getStageSteps(entryTotal);
 
   const sectionIcon = (id: SectionKey) => {
     switch (id) {
@@ -565,7 +566,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                 <div className="quick">
                   {(canScoreMatches || canRunDraw) && (
                     <button type="button" onClick={() => setSection('matches')}>
-                      <span>Qur’a va bosqichlarni boshqarish (36 → 18 → 9 → 1)</span>
+                      <span>Qur’a va bosqichlarni boshqarish</span>
                       <ChevronRight size={15} />
                     </button>
                   )}
@@ -735,12 +736,14 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                   <div>
                     <b>{s.nameUz}</b>
                     <small className="tabular-nums">
-                      {s.isTeam ? 'Jamoaviy' : 'Individual'} · {t?.approvedCount ?? 36} ta tasdiqlangan
+                      {s.isTeam ? 'Jamoaviy' : 'Individual'} · {t?.approvedCount ?? 0} ta tasdiqlangan
                     </small>
                   </div>
-                  <span className={`status ${(t?.status || 'DRAW_READY').toLowerCase()}`}>
-                    {t?.status || 'DRAW_READY'}
-                  </span>
+                  {t ? (
+                    <span className={`status ${t.status.toLowerCase()}`}>{t.status}</span>
+                  ) : (
+                    <span className="muted">Turnir yo‘q</span>
+                  )}
                   <ChevronRight size={16} />
                 </a>
               );
@@ -807,8 +810,9 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                 )}
               </div>
 
+              {entryTotal >= 2 && (
               <div className="stage-track" aria-label="Bosqichlar tartibi">
-                {STAGE_STEPS.map((count, idx) => {
+                {stageSteps.map((count, idx) => {
                   const isCurrent =
                     activeEntryCount === count || (count === 1 && Boolean(activeBracket?.champion));
                   const isPassed = Boolean(activeBracket?.champion)
@@ -830,11 +834,12 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                               : `${Math.ceil(count / 2)} juft`}
                         </small>
                       </div>
-                      {idx < STAGE_STEPS.length - 1 && <span className="stage-arrow">→</span>}
+                      {idx < stageSteps.length - 1 && <span className="stage-arrow">→</span>}
                     </div>
                   );
                 })}
               </div>
+              )}
             </Panel>
 
             {activeBracket ? (
@@ -898,10 +903,10 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                   </Panel>
                 )}
 
-                <Panel title="Zanjirsimon turnir setkasi (36/1 → 18/1 → 9/1 → 5/1 → 3/1 → 2/1 → 1)">
+                <Panel title="Zanjirsimon turnir setkasi">
                   <ChainedBracket
                     bracket={activeBracket}
-                    totalEntries={activeParticipants.length || 36}
+                    totalEntries={entryTotal}
                     onPickWinner={
                       canScoreMatches
                         ? (matchId, winner) =>
@@ -918,10 +923,10 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
               </>
             ) : (
               <>
-                <Panel title="Zanjirsimon setka (36/1 → 18/1 → 9/1 → 5/1 → 3/1 → 2/1 → 1)">
+                <Panel title="Zanjirsimon setka">
                   <ChainedBracket
                     bracket={null}
-                    totalEntries={activeParticipants.length || 36}
+                    totalEntries={entryTotal}
                     maxHeight={460}
                   />
                 </Panel>
@@ -1041,7 +1046,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                 onClick={async () => {
                   await runMatchAction(
                     { action: 'RESET_TOURNAMENT' },
-                    'Turnir 0-holatga qaytarildi (36 ta ishtirokchi qur’aga tayyor)',
+                    'Turnir 0-holatga qaytarildi (ishtirokchilar qur’aga tayyor)',
                   );
                   setResetOpen(false);
                 }}

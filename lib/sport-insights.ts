@@ -152,11 +152,9 @@ export function computeSportInsights({
     resultLookup.set(k2, res);
   }
 
-  const todayRaw = schedules
+  const todaySource = schedules
     .filter((s) => isSameUzDay(s.scheduledAt, nowMs))
     .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
-
-  const todaySource = todayRaw.length > 0 ? todayRaw : schedules.slice(0, 12);
 
   const todayMatches: TodayMatchRow[] = todaySource.map((s) => {
     const matchedResult = resultLookup.get(`${s.teamA.toLowerCase()}::${s.teamB.toLowerCase()}`);
@@ -222,7 +220,9 @@ export function computeSportInsights({
     ? 'Yakunlandi'
     : latestRound
       ? `${latestRound.entryCount}/1`
-      : `${participants.length || 36}/1`;
+      : participants.length > 0
+        ? `${participants.length}/1`
+        : '—';
 
   return {
     totalParticipants: participants.length,
@@ -231,7 +231,7 @@ export function computeSportInsights({
     totalCompletedMatches: completedResults.length,
     totalByeCount,
     activeStageLabel,
-    activeRoundMatchesCount: totalPlayedOrPendingMatches || Math.ceil((participants.length || 36) / 2),
+    activeRoundMatchesCount: totalPlayedOrPendingMatches || Math.ceil(participants.length / 2),
     pendingMatchesCount: pendingInLatest,
     completionPercent,
     facultyBreakdown,

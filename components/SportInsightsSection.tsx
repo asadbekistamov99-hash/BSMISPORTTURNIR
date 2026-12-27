@@ -73,7 +73,7 @@ export default function SportInsightsSection({
           <small>
             {insights.todayMatches.length > 0
               ? `${insights.todayMatches[0].timeLabel} – ${insights.todayMatches[insights.todayMatches.length - 1].timeLabel}`
-              : 'Jadval bo‘yicha'}
+              : 'Bugunga belgilanmagan'}
           </small>
         </div>
         <div className="sport-kpi-cell">
@@ -196,8 +196,7 @@ export default function SportInsightsSection({
                   <div>
                     <strong>Hozircha yakunlangan natijalar yo‘q</strong>
                     <p className="muted">
-                      {sportName} musobaqasi bugungi jadval bo‘yicha 36/1 bosqichidan boshlanadi. Natijalar hakam
-                      tasdig‘idan so‘ng shu yerda avtomatik ko‘rinadi.
+                      {sportName} natijalari hakam tasdig‘idan so‘ng shu yerda ko‘rinadi.
                     </p>
                   </div>
                 </div>
@@ -341,7 +340,7 @@ export default function SportInsightsSection({
                   <div>
                     <strong>Natijalar hali kiritilmagan</strong>
                     <p className="muted">
-                      Turnir 36/1 bosqichidan boshlanadi. Bugungi o‘yinlar yakunlanishi bilan yakuniy {resultLabel.toLowerCase()} va g‘oliblar shu bo‘limda ko‘rinadi.
+                      O‘yinlar yakunlangach, {resultLabel.toLowerCase()} va g‘oliblar shu bo‘limda ko‘rinadi.
                     </p>
                   </div>
                 </div>

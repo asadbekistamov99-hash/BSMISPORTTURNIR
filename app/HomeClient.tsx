@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   createInitialBracket,
+  getStageSteps,
   recordMatchWinner,
   securePick,
   simulateCurrentRound,
@@ -40,18 +41,16 @@ import type { EnrichedTournament, PublicParticipant } from '@/lib/tournament-dat
 import trophyOrbImg from '@/public/3d-trophy.png';
 
 const sports = [
-  ['Futbol', 'sprite-0', '36 ta jamoa', 'green', 'futbol', true],
-  ['Voleybol', 'sprite-1', '36 ta jamoa', 'blue', 'voleybol', true],
-  ['Basketbol', 'sprite-2', '36 ta jamoa', 'orange', 'basketbol', true],
-  ['Shaxmat', 'sprite-3', '36 ishtirokchi', 'gold', 'shaxmat', false],
-  ['Shashka', 'sprite-4', '36 ishtirokchi', 'brown', 'shashka', false],
-  ['Stol tennisi', 'sprite-5', '36 ishtirokchi', 'red', 'stol-tennisi', false],
-  ['Badminton', 'sprite-6', '36 ishtirokchi', 'cyan', 'badminton', false],
-  ['Gandbol', 'sprite-7', '36 ta jamoa', 'purple', 'gandbol', true],
-  ['Yugurish', 'sprite-8', '36 ishtirokchi', 'lime', 'yugurish', false],
+  ['Futbol', 'sprite-0', 'Jamoaviy', 'green', 'futbol', true],
+  ['Voleybol', 'sprite-1', 'Jamoaviy', 'blue', 'voleybol', true],
+  ['Basketbol', 'sprite-2', 'Jamoaviy', 'orange', 'basketbol', true],
+  ['Shaxmat', 'sprite-3', 'Individual', 'gold', 'shaxmat', false],
+  ['Shashka', 'sprite-4', 'Individual', 'brown', 'shashka', false],
+  ['Stol tennisi', 'sprite-5', 'Individual', 'red', 'stol-tennisi', false],
+  ['Badminton', 'sprite-6', 'Individual', 'cyan', 'badminton', false],
+  ['Gandbol', 'sprite-7', 'Jamoaviy', 'purple', 'gandbol', true],
+  ['Yugurish', 'sprite-8', 'Individual', 'lime', 'yugurish', false],
 ] as const;
-
-const STAGE_STEPS = [36, 18, 9, 5, 3, 2, 1] as const;
 
 const STATUS_LABELS_UZ: Record<string, string> = {
   DRAFT: 'Qoralama',
@@ -211,7 +210,6 @@ export default function HomeClient({
     '5m': true,
   });
   const [browserNotifStatus, setBrowserNotifStatus] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('default');
-  const [notifSubscribeNotice, setNotifSubscribeNotice] = useState('');
   const [liveToast, setLiveToast] = useState<{ id: string; title: string; message: string } | null>(null);
 
   const [readIds, setReadIds] = useState<string[]>([]);
@@ -350,16 +348,24 @@ export default function HomeClient({
     }
   };
 
-  const activeTournament = useMemo(() => {
-    return (
-      tournaments.find((t) => t.sport?.slug === selectedSportSlug) ||
-      tournaments[0] ||
-      null
-    );
-  }, [tournaments, selectedSportSlug]);
+  const activeTournament = useMemo(
+    () => tournaments.find((t) => t.sport?.slug === selectedSportSlug) ?? null,
+    [tournaments, selectedSportSlug],
+  );
+  const activeSportName = sportRules.find((r) => r.slug === selectedSportSlug)?.nameUz ?? 'Turnir';
+  const entryTotal = activeBracket?.totalEntries ?? activeRoster.length;
+  const stageSteps = getStageSteps(entryTotal);
+  const stageChain = stageSteps.map((n) => (n === 1 ? '1 Chempion' : `${n}/1`)).join(' → ');
 
   useEffect(() => {
-    if (!activeTournament) return;
+    if (!activeTournament) {
+      setActiveRoster([]);
+      setActiveBracket(null);
+      setActiveSportSchedules([]);
+      setDrawPool([]);
+      setDemoBracket(null);
+      return;
+    }
     const cached = rosterCacheRef.current.get(activeTournament.id);
     if (cached) {
       setActiveRoster(cached.participants);
@@ -609,7 +615,10 @@ export default function HomeClient({
       return;
     }
     const targetTournament = tournaments.find((t) => t.sport?.slug === notifSport);
-    if (!targetTournament) return;
+    if (!targetTournament) {
+      setNotifPool([]);
+      return;
+    }
 
     const cached = rosterCacheRef.current.get(targetTournament.id);
     if (cached) {
@@ -644,40 +653,6 @@ export default function HomeClient({
     }
     const perm = await window.Notification.requestPermission();
     setBrowserNotifStatus(perm);
-  };
-
-  const subscribeTeamNotifications = async () => {
-    const targetName =
-      notifTarget.trim() ||
-      (profile ? `${profile.firstName} ${profile.lastName}`.trim() : '') ||
-      notifPool[0]?.name ||
-      '';
-    if (!targetName) return;
-    setNotifSubscribeNotice('');
-    try {
-      const res = await fetch('/api/notifications', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify({ targetName, sportSlug: notifSport || selectedSportSlug }),
-      });
-      if (res.ok) {
-        setNotifTarget(targetName);
-        try {
-          window.localStorage.setItem(NOTIF_TARGET_KEY, targetName);
-        } catch {
-          // Ignore storage error
-        }
-        setNotifSubscribeNotice(
-          `${targetName} uchun 1 kun, yarim kun, 1 soat va 5 daqiqa oldin eslatmalar faollashtirildi.`,
-        );
-        loadNotifications(notifSport, targetName);
-      }
-    } catch {
-      // Ignore error
-    }
   };
 
   const persistReadIds = (ids: string[]) => {
@@ -804,7 +779,7 @@ export default function HomeClient({
     setDemoBracket((prev) => {
       const base = prev
         ? { ...prev, rounds: prev.rounds.map((r) => ({ ...r, matches: r.matches.map((m) => ({ ...m })) })) }
-        : createEmptySkeleton(activeRoster.length || 36);
+        : createEmptySkeleton(activeRoster.length);
       const r1 = base.rounds[0];
       const nextSlot = r1.matches.find((m) => !m.a);
       if (nextSlot) {
@@ -980,7 +955,7 @@ export default function HomeClient({
                         <div>
                           <b>{t.name}</b>
                           <small>
-                            {t.sport?.nameUz || 'Turnir'} · {t.approvedCount ?? 36} ta
+                            {t.sport?.nameUz || 'Turnir'} · {t.approvedCount ?? 0} ta
                           </small>
                         </div>
                         <span className={`status ${t.status.toLowerCase()}`}>
@@ -1187,7 +1162,7 @@ export default function HomeClient({
       <section className="hero">
         <div className="hero-copy">
           <div className="eyebrow">
-            <span /> 2024 / 2025 O‘QUV YILI
+            <span /> BUXORO DAVLAT TIBBIYOT INSTITUTI
           </div>
           <h1>
             G‘ALABA SARI
@@ -1227,20 +1202,12 @@ export default function HomeClient({
               }}
             />
           )}
-          <div className="floating-card">
-            <Crown size={16} />
-            <span>
-              YANGI
-              <br />
-              <b>CHEMPIONLAR</b>
-            </span>
-          </div>
         </div>
       </section>
       <section className="stats">
         <Stat icon={<Trophy />} n="09" label="Sport turi" />
-        <Stat icon={<CalendarDays />} n={String(tournaments.length || 9).padStart(2, '0')} label="Faol turnir" />
-        <Stat icon={<Users />} n={String(totalParticipantsCount || 324)} label="Ishtirokchi" />
+        <Stat icon={<CalendarDays />} n={String(tournaments.length).padStart(2, '0')} label="Turnir" />
+        <Stat icon={<Users />} n={String(totalParticipantsCount)} label="Ishtirokchi" />
         <Stat icon={<Crown />} n={String(championsCount).padStart(2, '0')} label="Chempion" />
       </section>
       <section className="section" id="sports">
@@ -1260,7 +1227,7 @@ export default function HomeClient({
           </div>
         </div>
         <div className="sport-grid">
-          {filtered.map(([name, icon, count, color, slug]) => (
+          {filtered.map(([name, icon, kind, color, slug]) => (
             <Link
               className={'sport-card ' + color}
               key={name}
@@ -1270,7 +1237,7 @@ export default function HomeClient({
               <div className={'sport-icon ' + icon} aria-hidden="true" />
               <div>
                 <h3>{name}</h3>
-                <p>{count}</p>
+                <p>{kind}</p>
               </div>
               <ArrowRight className="card-arrow" />
             </Link>
@@ -1308,22 +1275,25 @@ export default function HomeClient({
           <div>
             <div className="tournament-card">
               <div className="tournament-top">
-                <span className="badge">
-                  {STATUS_LABELS_UZ[activeTournament?.status || 'DRAW_READY'] || activeTournament?.status}
-                </span>
-                <span className="muted">{activeTournament?.sport?.nameUz || 'Futbol'}</span>
+                {activeTournament && (
+                  <span className="badge">
+                    {STATUS_LABELS_UZ[activeTournament.status] || activeTournament.status}
+                  </span>
+                )}
+                <span className="muted">{activeSportName}</span>
               </div>
-              <h3>{activeTournament?.name || 'BSMI FUTBOL KUBOGI'}</h3>
+              <h3>{activeTournament?.name || 'Hozircha turnir e’lon qilinmagan'}</h3>
               <p className="tabular-nums">
-                <Users size={15} /> {activeRoster.length || 36} ta tasdiqlangan{' '}
+                <Users size={15} /> {activeRoster.length} ta tasdiqlangan{' '}
                 {activeTournament?.sport?.isTeam ? 'jamoa' : 'sportchi'} &nbsp; <span>•</span> &nbsp;{' '}
                 {activeBracket
                   ? `${activeBracket.rounds.length}-bosqich (${activeEntryCount} ta qoldi)`
-                  : '0 ta o‘yin · Qur’aga tayyor'}
+                  : 'Qur’a hali o‘tkazilmagan'}
               </p>
 
+              {entryTotal >= 2 && (
               <div className="stage-track compact" aria-label="Bosqichlar tartibi">
-                {STAGE_STEPS.map((count, idx) => {
+                {stageSteps.map((count, idx) => {
                   const isCurrent = activeEntryCount === count || (count === 1 && Boolean(activeBracket?.champion));
                   const isPassed = Boolean(activeBracket?.champion) ? count > 1 : activeEntryCount < count;
                   return (
@@ -1332,13 +1302,15 @@ export default function HomeClient({
                         <strong>{count === 1 ? '1' : `${count}/1`}</strong>
                         <small>{count === 1 ? 'Chempion' : count === 2 ? 'Final' : `${Math.ceil(count / 2)} juft`}</small>
                       </div>
-                      {idx < STAGE_STEPS.length - 1 && <span className="stage-arrow">→</span>}
+                      {idx < stageSteps.length - 1 && <span className="stage-arrow">→</span>}
                     </div>
                   );
                 })}
               </div>
+              )}
 
               <div className="tournament-card-actions">
+                {activeRoster.length > 0 && (
                 <button
                   type="button"
                   className="text-link"
@@ -1346,16 +1318,17 @@ export default function HomeClient({
                 >
                   {showRosterDrawer
                     ? 'Ro‘yxatni yashirish'
-                    : `36 ta ishtirokchini ko‘rish (${activeRoster.length})`}{' '}
+                    : `Ishtirokchilarni ko‘rish (${activeRoster.length})`}{' '}
                   <ArrowRight size={15} />
                 </button>
+                )}
                 <Link className="text-link" href={`/sports/${selectedSportSlug}`}>
                   Sport sahifasi <ArrowRight size={15} />
                 </Link>
               </div>
             </div>
 
-            {showRosterDrawer && (
+            {showRosterDrawer && activeRoster.length > 0 && (
               <div className="home-roster-box">
                 <div className="roster-grid">
                   {activeRoster.map((p) => (
@@ -1383,10 +1356,10 @@ export default function HomeClient({
               <span>
                 {activeBracket
                   ? activeBracket.rounds[activeBracket.rounds.length - 1]?.label
-                  : '1-BOSQICH KUTILMOQDA'}
+                  : activeTournament ? 'QUR’A KUTILMOQDA' : 'TURNIR YO‘Q'}
               </span>
               <span className="tabular-nums">
-                <Clock3 size={14} /> {activeRoster.length || 36} ta ishtirokchi
+                <Users size={14} /> {activeRoster.length} ta ishtirokchi
               </span>
             </div>
             {activeBracket?.champion ? (
@@ -1412,21 +1385,12 @@ export default function HomeClient({
                 </div>
               </div>
             ) : (
-              <div className="teams">
-                <div>
-                  <span className="team-logo">36</span>
-                  <b>{activeRoster[0]?.name || '1-ishtirokchi'}</b>
-                  <small>TASDIQLANGAN</small>
-                </div>
-                <strong>VS</strong>
-                <div>
-                  <span className="team-logo alt">18</span>
-                  <b>{activeRoster[1]?.name || '2-ishtirokchi'}</b>
-                  <small>QUR’A KUTMOQDA</small>
-                </div>
-              </div>
+              <p className="muted">
+                {activeTournament
+                  ? 'Juftliklar qur’a o‘tkazilgandan keyin shu yerda ko‘rinadi.'
+                  : 'Turnir e’lon qilingach, juftliklar shu yerda ko‘rinadi.'}
+              </p>
             )}
-            <div className="venue">BSMI sport majmuasi · Rasmiy musobaqa jadvali</div>
           </div>
         </div>
 
@@ -1435,7 +1399,7 @@ export default function HomeClient({
           return (
             <SportInsightsSection
               sportSlug={selectedSportSlug}
-              sportName={activeRule?.nameUz || activeTournament?.sport?.nameUz || 'Futbol'}
+              sportName={activeSportName}
               isTeam={activeRule?.isTeam ?? Boolean(activeTournament?.sport?.isTeam)}
               resultLabel={activeRule?.resultLabel || 'Natija'}
               bracket={activeBracket}
@@ -1455,53 +1419,39 @@ export default function HomeClient({
             Zanjirsimon <em>qur’a</em>
           </h2>
           <p>
-            {activeTournament?.name} uchun tasdiqlangan {activeRoster.length || 36} ta ishtirokchi 36/1 → 18/1 → 9/1 →
-            5/1 → 3/1 → 2/1 → 1 Chempion zanjiriga juftlikma-juftlik joylashtiriladi.
+            {entryTotal >= 2
+              ? `${activeTournament?.name ?? activeSportName}: ${entryTotal} ta ishtirokchi ${stageChain} zanjiriga juftlikma-juftlik joylashtiriladi.`
+              : 'Kamida 2 ta ishtirokchi tasdiqlangach, qur’a zanjiri shu yerda ochiladi.'}
           </p>
-          <button className="btn gold" onClick={openDrawDemoModal}>
-            <Play size={16} fill="currentColor" /> Zanjirsimon qur’ani ochish ({activeRoster.length || 36}/1)
-          </button>
+          {entryTotal >= 2 && (
+            <button className="btn gold" onClick={openDrawDemoModal}>
+              <Play size={16} fill="currentColor" /> Zanjirsimon qur’ani ochish ({entryTotal}/1)
+            </button>
+          )}
         </div>
-        <div className="draw-visual">
-          <div className="draw-preview-chain" aria-hidden="true">
-            <div className="draw-preview-col">
-              <div className="draw-preview-node">
-                <strong className="tabular-nums">36/1</strong>
-                <small>18 juftlik</small>
-              </div>
-              <div className="draw-preview-node">
-                <strong className="tabular-nums">18/1</strong>
-                <small>9 juftlik</small>
-              </div>
-            </div>
-            <span className="draw-preview-arrow">→</span>
-            <div className="draw-preview-col">
-              <div className="draw-preview-node">
-                <strong className="tabular-nums">9/1</strong>
-                <small>4 juft + BYE</small>
-              </div>
-              <div className="draw-preview-node">
-                <strong className="tabular-nums">5/1 → 3/1</strong>
-                <small>Yarim final</small>
-              </div>
-            </div>
-            <span className="draw-preview-arrow">→</span>
-            <div className="draw-preview-col">
-              <div className="draw-preview-node champ">
-                <strong className="tabular-nums">2/1 → 1</strong>
-                <small>Final · Chempion</small>
-              </div>
+        {entryTotal >= 2 && (
+          <div className="draw-visual">
+            <div className="draw-preview-chain" aria-hidden="true">
+              {stageSteps.map((n, idx) => (
+                <Fragment key={n}>
+                  {idx > 0 && <span className="draw-preview-arrow">→</span>}
+                  <div className={`draw-preview-node ${n === 1 ? 'champ' : ''}`}>
+                    <strong className="tabular-nums">{n === 1 ? '1' : `${n}/1`}</strong>
+                    <small>{n === 1 ? 'Chempion' : n === 2 ? 'Final' : `${Math.ceil(n / 2)} juft`}</small>
+                  </div>
+                </Fragment>
+              ))}
             </div>
           </div>
-        </div>
+        )}
       </section>
 
       <section className="section" id="results">
         <div className="section-head">
           <div>
-            <div className="eyebrow">ZANJIRSIMON SETKA · 36/1 → 1</div>
+            <div className="eyebrow">ZANJIRSIMON SETKA</div>
             <h2>
-              {activeTournament?.sport?.nameUz || 'Turnir'} <em>zanjiri</em>
+              {activeSportName} <em>zanjiri</em>
             </h2>
           </div>
           <div className="tournament-card-actions">
@@ -1513,7 +1463,7 @@ export default function HomeClient({
 
         <ChainedBracket
           bracket={activeBracket}
-          totalEntries={activeRoster.length || 36}
+          totalEntries={entryTotal}
           maxHeight={620}
         />
       </section>
@@ -1610,12 +1560,7 @@ export default function HomeClient({
             ))}
           </div>
 
-          <button type="button" className="btn gold" onClick={subscribeTeamNotifications}>
-            Eslatmani faollashtirish
-          </button>
         </div>
-
-        {notifSubscribeNotice && <p className="success-message notif-confirm">{notifSubscribeNotice}</p>}
 
         <div className="notif-center-grid">
           <div className="notif-center-card">
@@ -1624,6 +1569,7 @@ export default function HomeClient({
               <span className="tabular-nums">{visibleNotifications.length} ta xabar</span>
             </div>
             <div className="notif-feed-list">
+              {visibleNotifications.length === 0 && <p className="muted">Hozircha xabarlar yo‘q.</p>}
               {visibleNotifications
                 .filter((item) => !item.tierKey || activeTiers[item.tierKey])
                 .map((item) => {
@@ -1697,7 +1643,7 @@ export default function HomeClient({
                 </div>
               ))}
               {schedules.length === 0 && (
-                <p className="muted">Tanlangan jamoa yoki o‘yinchi uchun yaqin uchrashuvlar topilmadi.</p>
+                <p className="muted">O‘yin vaqtlari hali e’lon qilinmagan.</p>
               )}
             </div>
           </div>
@@ -1730,7 +1676,7 @@ export default function HomeClient({
           </span>
         </div>
         <p>Abu Ali ibn Sino nomidagi Buxoro davlat tibbiyot instituti</p>
-        <small>© 2025 BSMI Sport Turnir. Barcha huquqlar himoyalangan.</small>
+        <small>© BSMI Sport Turnir. Barcha huquqlar himoyalangan.</small>
       </footer>
 
       {draw && (
@@ -1743,15 +1689,15 @@ export default function HomeClient({
               <div>
                 <div className="eyebrow">{activeTournament?.name || 'BSMI SPORT TURNIR'}</div>
                 <h2>
-                  Zanjirsimon <em>qur’a</em> (36/1 → 1)
+                  Zanjirsimon <em>qur’a</em> ({entryTotal}/1 → 1)
                 </h2>
               </div>
               <span className="draw-chain-status tabular-nums">
                 {drawPool.length > 0
-                  ? `Joylashtirildi: ${(activeRoster.length || 36) - drawPool.length} / ${activeRoster.length || 36} · Qoldi: ${drawPool.length}`
+                  ? `Joylashtirildi: ${entryTotal - drawPool.length} / ${entryTotal} · Qoldi: ${drawPool.length}`
                   : demoBracket?.champion
                     ? `Chempion: ${demoBracket.champion}`
-                    : `${demoBracket?.rounds[demoBracket.rounds.length - 1]?.label || '36/1'} faol`}
+                    : `${demoBracket?.rounds[demoBracket.rounds.length - 1]?.label || ''} faol`}
               </span>
             </div>
 
@@ -1762,7 +1708,7 @@ export default function HomeClient({
                     Keyingi juftlikni zanjirga joylash
                   </button>
                   <button type="button" className="btn outline" onClick={drawAllPairs}>
-                    Hammasini birdan zanjirlash (36/1)
+                    Hammasini birdan zanjirlash
                   </button>
                 </>
               )}
@@ -1779,14 +1725,15 @@ export default function HomeClient({
             </div>
 
             <p className="draw-chain-hint">
+              <b>Bu namoyish: natijalar saqlanmaydi va rasmiy emas.</b>{' '}
               {drawPool.length > 0
-                ? 'Har bosishda tasodifiy 2 ta ishtirokchi 36/1 zanjiriga juftlik bo‘lib tushadi. Yakunlangach istalgan ishtirokchini bosib keyingi bosqichga chiqarishingiz mumkin.'
-                : 'Istalgan juftlikdagi g‘olibni bosing yoki yuqoridagi tugma bilan navbatdagi bosqichni (18/1, 9/1, 5/1, 3/1, 2/1) avtomatik davom ettiring.'}
+                ? 'Har bosishda tasodifiy 2 ta ishtirokchi zanjirga juftlik bo‘lib tushadi. Yakunlangach istalgan ishtirokchini bosib keyingi bosqichga chiqarishingiz mumkin.'
+                : 'Istalgan juftlikdagi g‘olibni bosing yoki yuqoridagi tugma bilan navbatdagi bosqichni avtomatik davom ettiring.'}
             </p>
 
             <ChainedBracket
               bracket={demoBracket}
-              totalEntries={activeRoster.length || 36}
+              totalEntries={entryTotal}
               onPickWinner={drawPool.length === 0 ? pickDemoWinner : undefined}
               maxHeight={500}
             />
