@@ -217,12 +217,13 @@ export function advanceBracketIfReady(bracket: TournamentBracket): TournamentBra
   return cloned;
 }
 
+/** An omitted score keeps the stored one while the winner stays the same; null clears it. */
 export function recordMatchWinner(
   bracket: TournamentBracket,
   matchId: string,
   winner: string,
-  scoreA?: number,
-  scoreB?: number,
+  scoreA?: number | null,
+  scoreB?: number | null,
 ): TournamentBracket {
   const cloned: TournamentBracket = {
     ...bracket,
@@ -231,11 +232,12 @@ export function recordMatchWinner(
       matches: r.matches.map((m) => {
         if (m.id !== matchId || m.isBye) return { ...m };
         if (winner !== m.a && winner !== m.b) return { ...m };
+        const sameWinner = winner === m.winner;
         return {
           ...m,
           winner,
-          scoreA: scoreA ?? null,
-          scoreB: scoreB ?? null,
+          scoreA: scoreA === undefined && sameWinner ? m.scoreA : (scoreA ?? null),
+          scoreB: scoreB === undefined && sameWinner ? m.scoreB : (scoreB ?? null),
           status: 'COMPLETED',
         };
       }),

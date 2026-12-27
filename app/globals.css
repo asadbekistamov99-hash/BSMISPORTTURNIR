@@ -116,6 +116,9 @@
 .pick-side b{color:var(--gold);font-size:12px}
 .pick-side.picked-winner{border-color:#49d987;background:#49d98718;color:#fff}
 .pick-side.picked-winner b{color:#49d987}
+.score-row{display:flex;gap:7px}.admin-match-sides .btn{justify-content:center}.score-row .pick-side{flex:1;min-width:0}.score-row .pick-side span{overflow-wrap:anywhere}
+.score-input{width:72px;flex-shrink:0;padding:10px 8px;background:#071321;border:1px solid var(--line);border-radius:3px;color:#fff;font:inherit;font-size:14px;text-align:center}
+.score-hint{margin:0 0 12px;color:var(--muted);font-size:13px}.score-previous{margin-top:16px}.score-previous summary{cursor:pointer;color:var(--light);font-size:14px}.score-previous h4{margin:16px 0 10px}
 .status.draw_ready{color:var(--light);border-color:#d4af3766}
 .status.in_progress{color:#66b3ff;border-color:#66b3ff66}
 .status.completed{color:#49d987;border-color:#49d98766}
