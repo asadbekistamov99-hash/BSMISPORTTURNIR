@@ -540,3 +540,7 @@
 @media(max-width:1099px){.header-search-wrap{display:none}}
 @media(max-width:920px){.topbar nav{display:none}}
 @media(max-width:480px){.header-actions .btn{padding-inline:10px;font-size:13px}}
+.login-page,.analytics-card{grid-template-columns:minmax(0,1fr)}
+.login-page .modal{max-width:calc(100% - 40px)}
+.form-row input{min-width:0}
+@media(max-width:400px){.login-page .modal{margin:12px;padding:24px 18px;max-width:calc(100% - 24px)}.profile-container{grid-template-columns:minmax(0,1fr)}.profile-kpi{padding:16px 12px;grid-template-columns:24px 1fr;column-gap:8px}.profile-kpi small{overflow-wrap:anywhere}}
