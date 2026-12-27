@@ -12,9 +12,9 @@ export default async function SportPage({ params }: { params: Promise<{ slug: st
   const sport = getSport(slug);
   if (!sport) notFound();
 
-  const list = await getEnrichedTournaments(sport.slug);
-  const first = list[0] ?? null;
-  const detail = first ? await getTournamentMatchesData(first.id) : null;
+  const list = await getEnrichedTournaments(sport.slug).catch(() => null);
+  const first = list?.[0] ?? null;
+  const detail = first ? await getTournamentMatchesData(first.id).catch(() => null) : null;
 
   return (
     <main className="sport-page">
@@ -55,6 +55,11 @@ export default async function SportPage({ params }: { params: Promise<{ slug: st
             Shu sportga ro‘yxatdan o‘tish
           </Link>
         </div>
+        {!list && (
+          <p className="load-notice" role="alert">
+            Turnir ma’lumotlari hozir yuklanmadi. Birozdan keyin sahifani yangilang.
+          </p>
+        )}
         <SportRosterAndBracket
           slug={sport.slug}
           sportName={sport.nameUz}

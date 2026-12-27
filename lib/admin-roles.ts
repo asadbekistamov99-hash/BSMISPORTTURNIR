@@ -199,6 +199,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AdminRole, AdminPermissions> = {
 
 const VALID_SPORT_SLUGS = new Set(sportRules.map((s) => s.slug));
 
+export const MIN_PASSWORD_LENGTH = 10;
+
 export function normalizeLogin(login: string): string {
   return login.trim().toLowerCase();
 }

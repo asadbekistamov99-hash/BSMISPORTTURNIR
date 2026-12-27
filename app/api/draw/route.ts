@@ -8,11 +8,11 @@ import { authorizeAdminAction, getAdminActorFromRequest } from '@/lib/session';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const actor = await getAdminActorFromRequest(request);
-  if (!actor) {
-    return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
-  }
   try {
+    const actor = await getAdminActorFromRequest(request);
+    if (!actor) {
+      return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
+    }
     const sessions = await db.drawSession.findMany({
       include: { tournament: { include: { sport: true } }, events: { orderBy: { sequence: 'asc' } } },
       orderBy: { createdAt: 'desc' },
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
         existingTournament?.rules && typeof existingTournament.rules === 'object'
           ? (existingTournament.rules as Record<string, any>)
           : {};
-      if (existingRules.bracket) return null;
+      if (!existingTournament || existingRules.bracket) return null;
 
       const session = await tx.drawSession.create({
         data: { tournamentId, snapshot: names, status: 'COMPLETED', completedAt: new Date() },
@@ -80,7 +80,8 @@ export async function POST(request: Request) {
         data: shuffled.map((pickedName, sequence) => ({ sessionId: session.id, pickedName, sequence })),
       });
       const tournament = await tx.tournament.update({
-        where: { id: tournamentId },
+        // Fails when another request drew or changed this tournament after the read above.
+        where: { id: tournamentId, updatedAt: existingTournament.updatedAt },
         data: {
           status: bracket.champion ? 'COMPLETED' : 'IN_PROGRESS',
           rules: { ...existingRules, bracket },
@@ -127,7 +128,10 @@ export async function POST(request: Request) {
       // Ignore audit log failures
     }
     return NextResponse.json({ session: result.session, shuffled: result.shuffled, bracket }, { status: 201 });
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'P2025') {
+      return NextResponse.json({ error: 'Turnir hozirgina o‘zgardi. Sahifani yangilang.' }, { status: 409 });
+    }
     return NextResponse.json({ error: 'Qur’a o‘tkazishda xatolik yuz berdi' }, { status: 500 });
   }
 }

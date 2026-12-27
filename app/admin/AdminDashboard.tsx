@@ -350,6 +350,8 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
       setActiveBracket(data.bracket || null);
       setNotice('Qur’a muvaffaqiyatli o‘tkazildi — 1-bosqich juftliklari tayyor!');
       load();
+    } catch {
+      setError('Server bilan aloqa o‘rnatilmadi. Natija saqlanganini sahifani yangilab tekshiring.');
     } finally {
       setMatchBusy(false);
     }
@@ -357,6 +359,14 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
 
   const runMatchAction = async (payload: Record<string, any>, successMessage: string) => {
     if (!selectedTournamentId) return;
+    const openMatches = currentRound?.matches.filter((m) => !m.winner) ?? [];
+    if (payload.action === 'PICK_WINNER' && openMatches.length === 1 && openMatches[0].id === payload.matchId) {
+      const consequence =
+        currentRound?.matches.length === 1
+          ? `${payload.winner} turnir chempioni deb e’lon qilinadi.`
+          : 'Bu bosqichning oxirgi o‘yini: keyingi bosqich juftliklari tuziladi va bu bosqich g‘oliblarini keyin o‘zgartirib bo‘lmaydi.';
+      if (!window.confirm(`${consequence}\n\nG‘olib: ${payload.winner}. Davom etasizmi?`)) return;
+    }
     setError('');
     setNotice('');
     setMatchBusy(true);
@@ -377,6 +387,8 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
       setActiveBracket(data.bracket || null);
       setNotice(successMessage);
       load();
+    } catch {
+      setError('Server bilan aloqa o‘rnatilmadi. Natija saqlanganini sahifani yangilab tekshiring.');
     } finally {
       setMatchBusy(false);
     }
@@ -855,7 +867,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                   <div className="champion-banner">
                     <Trophy size={24} />
                     <div>
-                      <small>TURNIR CHEMPIONI ANIQlandi</small>
+                      <small>TURNIR CHEMPIONI ANIQLANDI</small>
                       <strong>{activeBracket.champion}</strong>
                     </div>
                   </div>

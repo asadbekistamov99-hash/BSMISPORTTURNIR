@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import type { TournamentBracket } from '@/lib/bracket';
 import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
 import { canAccessSport } from '@/lib/admin-team';
-import { authorizeAdminAction } from '@/lib/session';
+import { authorizeAdminAction, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json(enriched);
   } catch {
-    return NextResponse.json({ error: 'Database ulanmagan' }, { status: 503 });
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
 }
 

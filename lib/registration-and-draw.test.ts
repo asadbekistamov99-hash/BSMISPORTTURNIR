@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { GET as loginState, POST as login } from '@/app/api/auth/login/route';
 import { POST as draw } from '@/app/api/draw/route';
 import { POST as register } from '@/app/api/registrations/route';
 import { POST as matchAction } from '@/app/api/tournaments/[id]/matches/route';
@@ -51,6 +52,46 @@ describe('registration', () => {
   });
 });
 
+describe('protection', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('blocks repeated wrong passwords for one login and client only', async () => {
+    vi.stubEnv('ADMIN_LOGIN', 'limit.test');
+    vi.stubEnv('ADMIN_PASSWORD', 'limit-test-only');
+    const attempt = (password: string, ip = '10.0.0.1', name = 'limit.test') =>
+      login(post('/api/auth/login', { login: name, password }, { 'x-real-ip': ip }));
+
+    for (let i = 0; i < 10; i++) expect((await attempt('wrong')).status).toBe(401);
+    expect((await attempt('limit-test-only')).status).toBe(429);
+    expect((await attempt('limit-test-only', '10.0.0.2')).status).toBe(200);
+    expect((await attempt('wrong', '10.0.0.1', 'someone.else')).status).toBe(401);
+    const rows = await db.auditLog.findMany({ where: { action: 'ADMIN_LOGIN_FAILED' } });
+    expect(JSON.stringify(rows)).not.toContain('10.0.0.');
+
+    vi.useFakeTimers({ now: Date.now() + 16 * 60_000, toFake: ['Date'] });
+    expect((await attempt('limit-test-only')).status).toBe(200);
+    vi.useRealTimers();
+  });
+
+  it('answers 503 and never offers admin setup when the database is down', async () => {
+    vi.stubEnv('ADMIN_LOGIN', '');
+    vi.stubEnv('ADMIN_PASSWORD', '');
+    vi.spyOn(db.user, 'findFirst').mockRejectedValue(new Error('db down'));
+    const response = await loginState(new Request('http://127.0.0.1:3000/api/auth/login'));
+    expect(response.status).toBe(503);
+    expect(await response.json()).not.toHaveProperty('setupRequired');
+  });
+
+  it('rejects an invalid course', async () => {
+    const tournamentId = await createTournament('futbol');
+    const body = { tournamentId, firstName: 'Test', lastName: 'Sportchi', consent: true, course: 99 };
+    expect((await register(post('/api/registrations', body))).status).toBe(400);
+  });
+});
+
 describe('draw', () => {
   beforeAll(() => {
     vi.stubEnv('ADMIN_LOGIN', 'draw.test');
@@ -77,6 +118,12 @@ describe('draw', () => {
     expect((await act('PICK_WINNER', { matchId: match.id, winner: match.a })).status).toBe(200);
     expect(((await rules()) as any).bracket.rounds[0].matches[0]).toMatchObject({ winner: match.a, scoreA: null, scoreB: null });
     const withResults = structuredClone(await rules());
+
+    const stale = { ...(await db.tournament.findUnique({ where: { id }, include: { sport: true } }))!, updatedAt: new Date(0) };
+    const read = vi.spyOn(db.tournament, 'findUnique').mockResolvedValueOnce(stale as any);
+    expect((await act('RESET_TOURNAMENT')).status).toBe(409);
+    read.mockRestore();
+    expect(await rules()).toEqual(withResults);
 
     expect((await runDraw()).status).toBe(409);
     expect(await rules()).toEqual(withResults);

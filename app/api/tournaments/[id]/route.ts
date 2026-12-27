@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { canAccessSport } from '@/lib/admin-team';
 import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
-import { authorizeAdminAction } from '@/lib/session';
+import { authorizeAdminAction, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 
 const ALLOWED_STATUSES = [
   'DRAFT',
@@ -74,6 +74,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     return NextResponse.json(updated);
   } catch {
-    return NextResponse.json({ error: 'Turnir topilmadi' }, { status: 404 });
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
 }

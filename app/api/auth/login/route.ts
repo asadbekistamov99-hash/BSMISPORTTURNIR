@@ -1,22 +1,29 @@
 import { NextResponse } from 'next/server';
+import { normalizeLogin } from '@/lib/admin-roles';
 import { db } from '@/lib/db';
+import { recordAttempt, tooManyAttempts } from '@/lib/rate-limit';
 import {
   buildSessionCookieHeader,
   isAdminRequest,
   isSetupRequired,
+  SERVICE_UNAVAILABLE_ERROR,
   signSessionToken,
   verifyAdminCredentials,
 } from '@/lib/session';
 
 export async function GET(request: Request) {
-  const authenticated = await isAdminRequest(request);
-  const setupRequired = await isSetupRequired();
-  return NextResponse.json({ authenticated, setupRequired });
+  try {
+    const authenticated = await isAdminRequest(request);
+    const setupRequired = await isSetupRequired();
+    return NextResponse.json({ authenticated, setupRequired });
+  } catch {
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
+  }
 }
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const login = typeof body?.login === 'string' ? body.login : '';
     const password = typeof body?.password === 'string' ? body.password : '';
 
@@ -31,8 +38,17 @@ export async function POST(request: Request) {
       );
     }
 
+    const loginKey = normalizeLogin(login);
+    if (await tooManyAttempts(request, 'ADMIN_LOGIN_FAILED', 10, 15, loginKey)) {
+      return NextResponse.json(
+        { error: 'Juda ko‘p noto‘g‘ri urinish. 15 daqiqadan keyin qayta urinib ko‘ring.' },
+        { status: 429 },
+      );
+    }
+
     const verified = await verifyAdminCredentials(login, password);
     if (!verified.ok || !verified.login) {
+      await recordAttempt(request, 'ADMIN_LOGIN_FAILED', loginKey);
       return NextResponse.json({ error: verified.error || 'Login yoki parol noto‘g‘ri' }, { status: 401 });
     }
 
@@ -63,6 +79,6 @@ export async function POST(request: Request) {
     response.headers.set('Set-Cookie', buildSessionCookieHeader(request, token));
     return response;
   } catch {
-    return NextResponse.json({ error: 'Kirishda xatolik yuz berdi' }, { status: 400 });
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
 }

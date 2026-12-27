@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { RATE_LIMIT_ENTITY_TYPE } from '@/lib/rate-limit';
 import { authorizeAdminAction } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -10,13 +11,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   try {
-    const logs = await db.auditLog.findMany({
+    const visible = await db.auditLog.findMany({
+      where: { entityType: { notIn: ['AdminStaffConfig', RATE_LIMIT_ENTITY_TYPE] } },
       orderBy: { createdAt: 'desc' },
-      take: 140,
+      take: 80,
     });
-    const visible = logs
-      .filter((log: any) => log.entityType !== 'AdminStaffConfig')
-      .slice(0, 80);
     return NextResponse.json(visible);
   } catch {
     return NextResponse.json({ error: 'Audit log yuklanmadi' }, { status: 500 });

@@ -18,6 +18,7 @@ import {
 import {
   ADMIN_ROLE_OPTIONS,
   DEFAULT_ROLE_PERMISSIONS,
+  MIN_PASSWORD_LENGTH,
   PERMISSION_LABELS,
   canAccessSport,
   canManageAccess,
@@ -53,16 +54,8 @@ type IssuedCredentials = {
 };
 
 function generateStrongPassword(): string {
-  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lower = 'abcdefghijkmnpqrstuvwxyz';
-  const digits = '23456789';
-  const all = upper + lower + digits;
-  const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
-  const chars = [pick(upper), pick(lower), pick(digits), pick(upper)];
-  for (let i = 0; i < 6; i += 1) {
-    chars.push(pick(all));
-  }
-  return chars.sort(() => Math.random() - 0.5).join('');
+  const all = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  return Array.from(crypto.getRandomValues(new Uint32Array(16)), (n) => all[n % all.length]).join('');
 }
 
 function formatUzDateTime(iso?: string | null): string {
@@ -188,8 +181,8 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
       onError('Login kamida 3 ta belgidan iborat bo‘lishi kerak');
       return;
     }
-    if (!editingMember && password.length < 6) {
-      onError('Parol kamida 6 ta belgidan iborat bo‘lishi kerak');
+    if (!editingMember && password.length < MIN_PASSWORD_LENGTH) {
+      onError('Parol kamida 10 ta belgidan iborat bo‘lishi kerak');
       return;
     }
     if (!allSportsAccess && assignedSports.length === 0) {
@@ -614,7 +607,7 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
                 />
               </label>
               <label className="staff-field">
-                <span>{editingMember ? 'Yangi parol (ixtiyoriy)' : 'Parol (kamida 6 belgi)'}</span>
+                <span>{editingMember ? 'Yangi parol (ixtiyoriy)' : 'Parol (kamida 10 belgi)'}</span>
                 <div className="password-input-row">
                   <input
                     value={password}

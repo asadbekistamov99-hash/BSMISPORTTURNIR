@@ -7,7 +7,7 @@ import {
   PERMISSION_LABELS,
 } from '@/lib/admin-team';
 import { db } from '@/lib/db';
-import { authorizeAdminAction, getPrimaryAdminLogin } from '@/lib/session';
+import { authorizeAdminAction, getPrimaryAdminLogin, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,17 +17,21 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const [members, primaryAdminLogin] = await Promise.all([
-    listAdminStaff(),
-    getPrimaryAdminLogin(),
-  ]);
+  try {
+    const [members, primaryAdminLogin] = await Promise.all([
+      listAdminStaff(),
+      getPrimaryAdminLogin(),
+    ]);
 
-  return NextResponse.json({
-    members,
-    primaryAdminLogin,
-    roleOptions: ADMIN_ROLE_OPTIONS,
-    permissionLabels: PERMISSION_LABELS,
-  });
+    return NextResponse.json({
+      members,
+      primaryAdminLogin,
+      roleOptions: ADMIN_ROLE_OPTIONS,
+      permissionLabels: PERMISSION_LABELS,
+    });
+  } catch {
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
+  }
 }
 
 export async function POST(request: Request) {

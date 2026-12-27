@@ -32,7 +32,7 @@ export default function RegisterPage() {
 
   useEffect(() => {
     fetch('/api/tournaments')
-      .then((r) => (r.ok ? r.json() : []))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('load failed'))))
       .then((data) =>
         setTournaments(
           Array.isArray(data) ? data.filter((t: Tournament) => t.status === 'REGISTRATION_OPEN') : [],
