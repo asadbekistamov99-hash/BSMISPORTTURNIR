@@ -50,6 +50,26 @@ describe('registration', () => {
     await db.tournament.update({ where: { id: tournamentId }, data: { status: 'REGISTRATION_OPEN' } });
     expect((await apply()).status).toBe(201);
   });
+
+  it('keeps two people who apply from the same browser apart', async () => {
+    const tournamentId = await createTournament('shaxmat');
+    await db.tournament.update({ where: { id: tournamentId }, data: { status: 'REGISTRATION_OPEN' } });
+    const apply = (firstName: string, faculty: string, cookie = '') =>
+      register(post('/api/registrations', { tournamentId, firstName, lastName: 'Test', faculty, consent: true }, { cookie }));
+    const people = async () =>
+      (await db.registration.findMany({ where: { tournamentId }, include: { participant: true } })).map(
+        (r: any) => `${r.participant.firstName} ${r.participant.faculty}`,
+      );
+
+    const first = await apply('Birinchi', 'Davolash');
+    expect(first.status).toBe(201);
+    const cookie = first.headers.get('set-cookie')!.split(';')[0];
+    expect((await apply('Ikkinchi', 'Pediatriya', cookie)).status).toBe(201);
+    expect(await people()).toEqual(['Birinchi Davolash', 'Ikkinchi Pediatriya']);
+
+    expect((await apply(' birinchi ', 'Boshqa', cookie)).status).toBe(409);
+    expect(await people()).toEqual(['Birinchi Davolash', 'Ikkinchi Pediatriya']);
+  });
 });
 
 describe('protection', () => {

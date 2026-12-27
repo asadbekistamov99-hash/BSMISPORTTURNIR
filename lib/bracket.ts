@@ -27,6 +27,11 @@ export type TournamentBracket = {
   rounds: BracketRound[];
 };
 
+/** Same person's name typed with other letter case or spacing gives the same key. */
+export function nameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 export function makeBracket(names: string[]): BracketSlot[] {
   if (!names.length) return [];
   const size = 2 ** Math.ceil(Math.log2(names.length));

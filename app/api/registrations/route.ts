@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { nameKey } from '@/lib/bracket';
 import { canAccessSport } from '@/lib/admin-team';
 import { recordAttempt, tooManyAttempts } from '@/lib/rate-limit';
 import {
@@ -74,7 +75,18 @@ export async function POST(request: Request) {
       ? await db.participant.findUnique({ where: { id: existingId } })
       : null;
 
+    // One phone can be used by several people: a different name is a new person, never an edit.
+    if (participant && nameKey(`${participant.firstName} ${participant.lastName}`) !== nameKey(`${firstName} ${lastName}`)) {
+      participant = null;
+    }
+
     if (participant) {
+      const existingReg = await db.registration.findFirst({
+        where: { tournamentId, participantId: participant.id },
+      });
+      if (existingReg) {
+        return NextResponse.json({ error: 'Siz ushbu turnirga allaqachon ariza topshirgansiz' }, { status: 409 });
+      }
       participant = await db.participant.update({
         where: { id: participant.id },
         data: { firstName, lastName, faculty: faculty || null, course: course ?? null },
@@ -89,13 +101,6 @@ export async function POST(request: Request) {
           consentAt: new Date(),
         },
       });
-    }
-
-    const existingReg = await db.registration.findFirst({
-      where: { tournamentId, participantId: participant.id },
-    });
-    if (existingReg) {
-      return NextResponse.json({ error: 'Siz ushbu turnirga allaqachon ariza topshirgansiz' }, { status: 409 });
     }
 
     const registration = await db.registration.create({
