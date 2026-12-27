@@ -3,6 +3,7 @@ import { POST as draw } from '@/app/api/draw/route';
 import { POST as register } from '@/app/api/registrations/route';
 import { POST as matchAction } from '@/app/api/tournaments/[id]/matches/route';
 import { db } from './db';
+import { buildReminderFeed } from './notifications';
 import { ADMIN_SESSION_COOKIE, signSessionToken } from './session';
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -12,9 +13,28 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
     body: JSON.stringify(body),
   });
 
+async function createTournament(sportId: string, approved = 0) {
+  const { id } = await db.tournament.create({ data: { name: `Test ${sportId}`, sportId, status: 'DRAW_READY', rules: {} } });
+  for (let i = 1; i <= approved; i++) {
+    const participant = await db.participant.create({
+      data: { firstName: 'Test', lastName: `Sportchi ${i}`, consentAt: new Date() },
+    });
+    await db.registration.create({ data: { tournamentId: id, participantId: participant.id, status: 'APPROVED' } });
+  }
+  return id;
+}
+
+describe('without real data', () => {
+  it('starts with no tournaments, participants, notifications or scheduled matches', async () => {
+    expect(await db.tournament.findMany()).toEqual([]);
+    expect(await db.participant.findMany()).toEqual([]);
+    expect(buildReminderFeed()).toEqual({ notifications: [], schedules: [] });
+  });
+});
+
 describe('registration', () => {
   it('is accepted only while the tournament registration is open', async () => {
-    const tournamentId = 'bsmi-futbol-2025';
+    const tournamentId = await createTournament('futbol');
     const apply = (id = tournamentId) =>
       register(post('/api/registrations', { tournamentId: id, firstName: 'Test', lastName: 'Sportchi', consent: true }));
     const participantsBefore = (await db.participant.findMany()).length;
@@ -41,7 +61,7 @@ describe('draw', () => {
   });
 
   it('never overwrites an existing bracket until the tournament is reset', async () => {
-    const id = 'bsmi-shaxmat-2025';
+    const id = await createTournament('shaxmat', 5);
     const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
     const runDraw = () => draw(post('/api/draw', { tournamentId: id }, headers));
     const act = (action: string) =>
@@ -49,6 +69,7 @@ describe('draw', () => {
     const rules = async () => (await db.tournament.findUnique({ where: { id } }))?.rules;
 
     expect((await runDraw()).status).toBe(201);
+    expect(buildReminderFeed().schedules).toEqual([]);
     expect((await act('SIMULATE_ROUND')).status).toBe(200);
     const withResults = structuredClone(await rules());
 

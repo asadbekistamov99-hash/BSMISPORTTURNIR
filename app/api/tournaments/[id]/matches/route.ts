@@ -6,7 +6,7 @@ import {
   type TournamentBracket,
 } from '@/lib/bracket';
 import { canAccessSport, hasPermission } from '@/lib/admin-team';
-import { getSchedulesForSport, pushNotification, syncTournamentSchedules } from '@/lib/notifications';
+import { getSchedulesForSport, pushNotification } from '@/lib/notifications';
 import { getAdminActorFromRequest, hasAdminCsrfHeaderOrOrigin } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -108,7 +108,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       pushNotification({
         category: 'STATUS',
         title: `${tournament.name} qayta tiklandi`,
-        message: 'Turnir 0-holatga qaytarildi — barcha 36 ta ishtirokchi yangi qur’aga tayyor.',
+        message: 'Turnir 0-holatga qaytarildi — tasdiqlangan ishtirokchilar yangi qur’aga tayyor.',
         href: sportSlug ? `/sports/${sportSlug}` : '#results',
       });
 
@@ -173,19 +173,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
     } else if (roundAdvanced) {
       const latestRound = nextBracket.rounds[nextBracket.rounds.length - 1];
-      syncTournamentSchedules({
-        tournamentId: id,
-        tournamentName: tournament.name,
-        sportSlug: sportSlug || 'futbol',
-        sportName: (tournament as any).sport?.nameUz || 'Sport',
-        isTeam: Boolean((tournament as any).sport?.isTeam),
-        roundLabel: latestRound.label,
-        matches: latestRound.matches,
-      });
       pushNotification({
         category: 'MATCH',
         title: `${tournament.name}: ${latestRound.label}`,
-        message: `Keyingi bosqichga ${latestRound.entryCount} nafar ishtirokchi chiqdi — 1 kun, yarim kun, 1 soat va 5 daqiqalik eslatmalar yangilandi.`,
+        message: `Keyingi bosqichga ${latestRound.entryCount} nafar ishtirokchi chiqdi.`,
         href: sportSlug ? `/sports/${sportSlug}` : '#results',
         sportSlug: sportSlug || undefined,
       });
