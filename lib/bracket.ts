@@ -25,11 +25,29 @@ export type TournamentBracket = {
   currentRound: number;
   champion: string | null;
   rounds: BracketRound[];
+  /** Participant id -> name used in the matches, only for people who share a name. */
+  labels?: Record<string, string>;
 };
 
 /** Same person's name typed with other letter case or spacing gives the same key. */
 export function nameKey(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** Matches store names, so people who share one get "Name (1)", "Name (2)" in the given order. */
+export function labelSameNames(entries: { id: string; name: string }[]): Record<string, string> {
+  const counts = new Map<string, number>();
+  for (const { name } of entries) counts.set(nameKey(name), (counts.get(nameKey(name)) ?? 0) + 1);
+  const taken = new Set(counts.keys());
+  const labels: Record<string, string> = {};
+  for (const { id, name } of entries) {
+    if (counts.get(nameKey(name)) === 1) continue;
+    let n = 1;
+    while (taken.has(nameKey(`${name} (${n})`))) n++;
+    labels[id] = `${name} (${n})`;
+    taken.add(nameKey(labels[id]));
+  }
+  return labels;
 }
 
 export function makeBracket(names: string[]): BracketSlot[] {

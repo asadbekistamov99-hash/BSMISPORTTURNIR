@@ -3,6 +3,7 @@ import {
   buildProjectedRounds,
   createInitialBracket,
   getStageSteps,
+  labelSameNames,
   makeBracket,
   recordMatchWinner,
   simulateCurrentRound,
@@ -61,6 +62,12 @@ describe('single elimination bracket', () => {
     const scored = recordMatchWinner(bracket, 'r1-m1', 'a', 2, 1);
     expect(scored.rounds[0].matches[0]).toMatchObject({ winner: 'a', scoreA: 2, scoreB: 1 });
     expect(scored.rounds[1]).toEqual(bracket.rounds[1]);
+  });
+
+  it('labels only people who share a name, and never reuses a taken name', () => {
+    const names = ['Ali Valiyev', 'Vali Aliyev', ' ali  valiyev', 'Ali Valiyev (1)'];
+    const labels = labelSameNames(names.map((name, i) => ({ id: String(i), name })));
+    expect(labels).toEqual({ 0: 'Ali Valiyev (2)', 2: ' ali  valiyev (3)' });
   });
 
   it('derives stage steps from the real number of entries', () => {
