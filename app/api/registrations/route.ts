@@ -43,6 +43,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Majburiy ma’lumotlar yoki rozilik yetishmaydi' }, { status: 400 });
     }
 
+    const tournament = await db.tournament.findUnique({ where: { id: tournamentId } });
+    if (!tournament) {
+      return NextResponse.json({ error: 'Turnir topilmadi' }, { status: 404 });
+    }
+    if (tournament.status !== 'REGISTRATION_OPEN') {
+      return NextResponse.json({ error: 'Bu turnirga ro‘yxatdan o‘tish ochiq emas' }, { status: 409 });
+    }
+
     const existingId = getParticipantIdFromRequest(request);
     let participant = existingId
       ? await db.participant.findUnique({ where: { id: existingId } }).catch(() => null)

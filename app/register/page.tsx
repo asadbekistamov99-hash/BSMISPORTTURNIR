@@ -5,7 +5,7 @@ import { ArrowLeft, CheckCircle2, LogOut, UserPlus } from 'lucide-react';
 import { useFirebaseAuth } from '@/components/FirebaseAuthProvider';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 
-type Tournament = { id: string; name: string; sport: { nameUz: string } };
+type Tournament = { id: string; name: string; status: string; sport: { nameUz: string } };
 
 export default function RegisterPage() {
   const {
@@ -33,7 +33,11 @@ export default function RegisterPage() {
   useEffect(() => {
     fetch('/api/tournaments')
       .then((r) => (r.ok ? r.json() : []))
-      .then((data) => setTournaments(Array.isArray(data) ? data : []))
+      .then((data) =>
+        setTournaments(
+          Array.isArray(data) ? data.filter((t: Tournament) => t.status === 'REGISTRATION_OPEN') : [],
+        ),
+      )
       .catch(() => setError('Turnirlar yuklanmadi. Keyinroq urinib ko‘ring.'));
     fetch('/api/profile')
       .then((r) => (r.ok ? r.json() : null))
