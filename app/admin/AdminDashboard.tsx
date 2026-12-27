@@ -879,6 +879,15 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                       Avval hisobni ({resultLabel.toLowerCase()}) yozing, keyin g‘olibni bosing. Hisob noma’lum bo‘lsa, bo‘sh
                       qoldiring.
                     </p>
+                    {activeParticipants.some((p) => activeBracket.labels?.[p.id]) && (
+                      <p className="score-hint">
+                        Bir xil ismlar:{' '}
+                        {activeParticipants
+                          .filter((p) => activeBracket.labels?.[p.id])
+                          .map((p) => `${p.name} — ${p.faculty || 'fakulteti yozilmagan'}${p.course ? `, ${p.course}-kurs` : ''}`)
+                          .join('; ')}
+                      </p>
+                    )}
                     {renderScoreCards(currentRound, false)}
                     {activeBracket.rounds.length > 1 && (
                       <details className="score-previous">

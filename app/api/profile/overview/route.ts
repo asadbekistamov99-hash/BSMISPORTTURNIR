@@ -122,7 +122,8 @@ export async function GET(request: Request) {
 
     for (const reg of allApprovedRegs as any[]) {
       const fac = (reg.participant?.faculty || 'Boshqa').trim() || 'Boshqa';
-      const pName = `${reg.participant?.firstName || ''} ${reg.participant?.lastName || ''}`.trim().toLowerCase();
+      const label = (reg.tournament?.rules as any)?.bracket?.labels?.[reg.participantId];
+      const pName = (label || `${reg.participant?.firstName || ''} ${reg.participant?.lastName || ''}`).trim().toLowerCase();
       const sportSlug = reg.tournament?.sport?.slug || reg.tournament?.sportId || '';
       const sportName = reg.tournament?.sport?.nameUz || sportSlug || 'Sport';
 
@@ -172,11 +173,11 @@ export async function GET(request: Request) {
     let silver = 0;
     let bronze = 0;
     const matchHistory: AthleteMatchHistoryItem[] = [];
-    const nameLower = fullName.toLowerCase();
     const sportStats: SportAnalyticsRow[] = [];
 
     for (const t of allTournaments as any[]) {
       const bracket = (t.rules as any)?.bracket as TournamentBracket | undefined;
+      const nameLower = ((participantId && bracket?.labels?.[participantId]) || fullName).toLowerCase();
       const sportSlug = t.sport?.slug || t.sportId || '';
       const sportName = t.sport?.nameUz || sportSlug || 'Sport';
       const sportFacMap = sportSlug ? facultyBySportAccumulator.get(sportSlug) : undefined;

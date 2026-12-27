@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { createInitialBracket, securePick } from '@/lib/bracket';
+import { createInitialBracket, labelSameNames, securePick } from '@/lib/bracket';
 import { canAccessSport } from '@/lib/admin-team';
 import { pushNotification } from '@/lib/notifications';
 import { authorizeAdminAction, getAdminActorFromRequest } from '@/lib/session';
@@ -53,13 +53,19 @@ export async function POST(request: Request) {
     const registrations = await db.registration.findMany({
       where: { tournamentId, status: 'APPROVED' },
       include: { participant: true },
+      orderBy: { createdAt: 'asc' },
     });
     if (registrations.length < 2) {
       return NextResponse.json({ error: 'Qur’a uchun kamida 2 ta tasdiqlangan ishtirokchi kerak' }, { status: 400 });
     }
-    const names = registrations.map((r) => `${r.participant.firstName} ${r.participant.lastName}`.trim());
+    const entries = registrations.map((r) => ({
+      id: r.participantId,
+      name: `${r.participant.firstName} ${r.participant.lastName}`.trim(),
+    }));
+    const labels = labelSameNames(entries);
+    const names = entries.map((e) => labels[e.id] ?? e.name);
     const shuffled = securePick(names);
-    const bracket = createInitialBracket(shuffled);
+    const bracket = { ...createInitialBracket(shuffled), labels };
     const firstRoundCount = bracket.rounds[0]?.matches.length ?? 0;
 
     const result = await db.$transaction(async (tx) => {

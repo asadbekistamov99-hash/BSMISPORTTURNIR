@@ -30,16 +30,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       orderBy: { createdAt: 'asc' },
     });
 
+    const bracket = ((tournament.rules as any)?.bracket as TournamentBracket | undefined) ?? null;
     const participants = registrations.map((r: any, index: number) => ({
       id: r.participantId,
       registrationId: r.id,
       seed: index + 1,
-      name: `${r.participant?.firstName ?? ''} ${r.participant?.lastName ?? ''}`.trim(),
+      name:
+        bracket?.labels?.[r.participantId] ??
+        `${r.participant?.firstName ?? ''} ${r.participant?.lastName ?? ''}`.trim(),
       faculty: r.participant?.faculty || '',
       course: r.participant?.course ?? null,
     }));
 
-    const bracket = ((tournament.rules as any)?.bracket as TournamentBracket | undefined) ?? null;
     const sportSlug = (tournament as any).sport?.slug || '';
     const schedules = sportSlug ? getSchedulesForSport(sportSlug) : [];
 

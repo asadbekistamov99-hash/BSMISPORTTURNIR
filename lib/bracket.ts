@@ -25,7 +25,30 @@ export type TournamentBracket = {
   currentRound: number;
   champion: string | null;
   rounds: BracketRound[];
+  /** Participant id -> name used in the matches, only for people who share a name. */
+  labels?: Record<string, string>;
 };
+
+/** Same person's name typed with other letter case or spacing gives the same key. */
+export function nameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** Matches store names, so people who share one get "Name (1)", "Name (2)" in the given order. */
+export function labelSameNames(entries: { id: string; name: string }[]): Record<string, string> {
+  const counts = new Map<string, number>();
+  for (const { name } of entries) counts.set(nameKey(name), (counts.get(nameKey(name)) ?? 0) + 1);
+  const taken = new Set(counts.keys());
+  const labels: Record<string, string> = {};
+  for (const { id, name } of entries) {
+    if (counts.get(nameKey(name)) === 1) continue;
+    let n = 1;
+    while (taken.has(nameKey(`${name} (${n})`))) n++;
+    labels[id] = `${name} (${n})`;
+    taken.add(nameKey(labels[id]));
+  }
+  return labels;
+}
 
 export function makeBracket(names: string[]): BracketSlot[] {
   if (!names.length) return [];
@@ -158,8 +181,10 @@ export function buildProjectedRounds(
         const feederA = prev.matches[2 * i];
         const feederB = prev.matches[2 * i + 1];
         const isBye = !feederB;
-        const a = feederA?.winner ?? null;
-        const b = feederB?.winner ?? null;
+        // Who skips an odd round is known only when the round before it ends.
+        const known = nextEntryCount % 2 === 0;
+        const a = known ? (feederA?.winner ?? null) : null;
+        const b = known ? (feederB?.winner ?? null) : null;
         projectedMatches.push({
           id: `r${roundNumber}-m${i + 1}`,
           roundNumber,
@@ -186,6 +211,18 @@ export function buildProjectedRounds(
   return rounds;
 }
 
+/** The last name of an odd round skips it, so put there someone who has skipped the fewest rounds. */
+function giveByeFairly(names: string[], rounds: BracketRound[]): string[] {
+  if (names.length % 2 === 0) return names;
+  const byes = (name: string) => rounds.filter((r) => r.matches.some((m) => m.isBye && m.a === name)).length;
+  const out = [...names];
+  const last = out.length - 1;
+  let pick = last;
+  for (let i = last - 1; i >= 0; i--) if (byes(out[i]) < byes(out[pick])) pick = i;
+  [out[pick], out[last]] = [out[last], out[pick]];
+  return out;
+}
+
 export function advanceBracketIfReady(bracket: TournamentBracket): TournamentBracket {
   const cloned: TournamentBracket = {
     ...bracket,
@@ -209,7 +246,7 @@ export function advanceBracketIfReady(bracket: TournamentBracket): TournamentBra
 
   if (winners.length > 1) {
     const nextRoundNumber = activeRound.roundNumber + 1;
-    const nextRound = buildRoundMatches(winners, nextRoundNumber);
+    const nextRound = buildRoundMatches(giveByeFairly(winners, cloned.rounds), nextRoundNumber);
     cloned.rounds.push(nextRound);
     cloned.currentRound = nextRoundNumber;
   }

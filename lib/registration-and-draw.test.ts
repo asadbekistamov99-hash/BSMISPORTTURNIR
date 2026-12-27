@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GET as loginState, POST as login } from '@/app/api/auth/login/route';
 import { POST as draw } from '@/app/api/draw/route';
+import { GET as profileOverview } from '@/app/api/profile/overview/route';
 import { POST as register } from '@/app/api/registrations/route';
-import { POST as matchAction } from '@/app/api/tournaments/[id]/matches/route';
+import { GET as matchData, POST as matchAction } from '@/app/api/tournaments/[id]/matches/route';
 import { db } from './db';
 import { buildReminderFeed } from './notifications';
 import { ADMIN_SESSION_COOKIE, signSessionToken } from './session';
@@ -49,6 +50,26 @@ describe('registration', () => {
 
     await db.tournament.update({ where: { id: tournamentId }, data: { status: 'REGISTRATION_OPEN' } });
     expect((await apply()).status).toBe(201);
+  });
+
+  it('keeps two people who apply from the same browser apart', async () => {
+    const tournamentId = await createTournament('shaxmat');
+    await db.tournament.update({ where: { id: tournamentId }, data: { status: 'REGISTRATION_OPEN' } });
+    const apply = (firstName: string, faculty: string, cookie = '') =>
+      register(post('/api/registrations', { tournamentId, firstName, lastName: 'Test', faculty, consent: true }, { cookie }));
+    const people = async () =>
+      (await db.registration.findMany({ where: { tournamentId }, include: { participant: true } })).map(
+        (r: any) => `${r.participant.firstName} ${r.participant.faculty}`,
+      );
+
+    const first = await apply('Birinchi', 'Davolash');
+    expect(first.status).toBe(201);
+    const cookie = first.headers.get('set-cookie')!.split(';')[0];
+    expect((await apply('Ikkinchi', 'Pediatriya', cookie)).status).toBe(201);
+    expect(await people()).toEqual(['Birinchi Davolash', 'Ikkinchi Pediatriya']);
+
+    expect((await apply(' birinchi ', 'Boshqa', cookie)).status).toBe(409);
+    expect(await people()).toEqual(['Birinchi Davolash', 'Ikkinchi Pediatriya']);
   });
 });
 
@@ -131,6 +152,41 @@ describe('draw', () => {
 
     expect((await act('RESET_TOURNAMENT')).status).toBe(200);
     expect((await runDraw()).status).toBe(201);
+  });
+
+  it('keeps two participants with the same name apart in results, roster and profile', async () => {
+    const id = await createTournament('stol-tennisi');
+    const cookies: string[] = [];
+    await db.tournament.update({ where: { id }, data: { status: 'REGISTRATION_OPEN' } });
+    for (const faculty of ['Davolash', 'Pediatriya']) {
+      const response = await register(
+        post('/api/registrations', { tournamentId: id, firstName: 'Bir', lastName: 'Xil', faculty, consent: true }),
+      );
+      cookies.push(response.headers.get('set-cookie')!.split(';')[0]);
+      await db.registration.update({ where: { id: (await response.json()).id }, data: { status: 'APPROVED' } });
+    }
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    const params = { params: Promise.resolve({ id }) };
+    expect((await draw(post('/api/draw', { tournamentId: id }, headers))).status).toBe(201);
+    const pick = { action: 'PICK_WINNER', matchId: 'r1-m1', winner: 'Bir Xil (2)' };
+    expect((await matchAction(post(`/api/tournaments/${id}/matches`, pick, headers), params)).status).toBe(200);
+
+    const data = await (await matchData(new Request('http://127.0.0.1:3000/'), params)).json();
+    expect(data.bracket.champion).toBe('Bir Xil (2)');
+    expect(data.participants.map((p: any) => `${p.name} ${p.faculty}`)).toEqual([
+      'Bir Xil (1) Davolash',
+      'Bir Xil (2) Pediatriya',
+    ]);
+
+    const [loser, winner] = await Promise.all(
+      cookies.map(async (cookie) =>
+        (await profileOverview(new Request('http://127.0.0.1:3000/api/profile/overview', { headers: { cookie } }))).json(),
+      ),
+    );
+    expect(loser.stats).toMatchObject({ winsCount: 0, lossesCount: 1 });
+    expect(winner.stats).toMatchObject({ winsCount: 1, lossesCount: 0 });
+    const gold = Object.fromEntries(winner.analytics.facultyStats.map((f: any) => [f.faculty, f.gold]));
+    expect(gold).toMatchObject({ Davolash: 0, Pediatriya: 1 });
   });
 
   it('refuses to change the winner of an earlier round, but accepts its score', async () => {
