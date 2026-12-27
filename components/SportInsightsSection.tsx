@@ -180,7 +180,7 @@ export default function SportInsightsSection({
                         <div className="today-match-pair">
                           <b className={r.winner === r.a ? 'is-winner' : ''}>{r.a}</b>
                           <span className="today-score tabular-nums">
-                            {r.scoreA ?? 0} : {r.scoreB ?? 0}
+                            {r.scoreA !== null && r.scoreB !== null ? `${r.scoreA} : ${r.scoreB}` : 'vs'}
                           </span>
                           <b className={r.winner === r.b ? 'is-winner' : ''}>{r.b}</b>
                         </div>
@@ -324,7 +324,7 @@ export default function SportInsightsSection({
                         <div className="today-match-pair">
                           <b className={r.winner === r.a ? 'is-winner' : ''}>{r.a}</b>
                           <span className="today-score tabular-nums">
-                            {r.scoreA ?? 0} : {r.scoreB ?? 0}
+                            {r.scoreA !== null && r.scoreB !== null ? `${r.scoreA} : ${r.scoreB}` : 'vs'}
                           </span>
                           <b className={r.winner === r.b ? 'is-winner' : ''}>{r.b}</b>
                         </div>
