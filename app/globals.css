@@ -544,3 +544,12 @@
 .login-page .modal{max-width:calc(100% - 40px)}
 .form-row input{min-width:0}
 @media(max-width:400px){.login-page .modal{margin:12px;padding:24px 18px;max-width:calc(100% - 24px)}.profile-container{grid-template-columns:minmax(0,1fr)}.profile-kpi{padding:16px 12px;grid-template-columns:24px 1fr;column-gap:8px}.profile-kpi small{overflow-wrap:anywhere}}
+.admin-main{min-width:0}
+.matches-console,.reports-console,.team-console{grid-template-columns:minmax(0,1fr)}
+.admin-main .admin-select{max-width:100%}
+@media(max-width:800px){.admin-main .admin-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-main .panel-title,.admin-main .table-row{flex-wrap:wrap;gap:10px}.admin-main .table-row>*{min-width:0;max-width:100%;overflow-wrap:anywhere}.admin-main .table-row .status{white-space:normal}}
+@media(max-width:400px){.admin-panel{padding:18px 14px}.admin-stat{padding:16px 12px;grid-template-columns:26px 1fr;column-gap:8px}}
+@media(max-width:800px){.admin-main .row-actions{flex-wrap:wrap;max-width:100%}.admin-heading{margin-bottom:20px}.admin-main .table-row>div:first-child{flex-basis:170px}}
+.teams>div{flex:1;min-width:0}
+.teams b{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:400px){.btn{white-space:normal}}
