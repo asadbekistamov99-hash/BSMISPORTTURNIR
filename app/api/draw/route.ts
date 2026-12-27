@@ -71,6 +71,7 @@ export async function POST(request: Request) {
         existingTournament?.rules && typeof existingTournament.rules === 'object'
           ? (existingTournament.rules as Record<string, any>)
           : {};
+      if (existingRules.bracket) return null;
 
       const session = await tx.drawSession.create({
         data: { tournamentId, snapshot: names, status: 'COMPLETED', completedAt: new Date() },
@@ -94,6 +95,12 @@ export async function POST(request: Request) {
         isTeam: Boolean((existingTournament as any)?.sport?.isTeam),
       };
     });
+    if (!result) {
+      return NextResponse.json(
+        { error: 'Bu turnirda qur’a allaqachon o‘tkazilgan. Yangi qur’a uchun avval turnirni qayta boshlang' },
+        { status: 409 },
+      );
+    }
 
     if (bracket.rounds[0]) {
       syncTournamentSchedules({

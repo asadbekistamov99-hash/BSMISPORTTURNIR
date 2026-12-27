@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { POST as draw } from '@/app/api/draw/route';
 import { POST as register } from '@/app/api/registrations/route';
+import { POST as matchAction } from '@/app/api/tournaments/[id]/matches/route';
 import { db } from './db';
+import { ADMIN_SESSION_COOKIE, signSessionToken } from './session';
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   new Request(`http://127.0.0.1:3000${path}`, {
@@ -25,5 +28,35 @@ describe('registration', () => {
 
     await db.tournament.update({ where: { id: tournamentId }, data: { status: 'REGISTRATION_OPEN' } });
     expect((await apply()).status).toBe(201);
+  });
+});
+
+describe('draw', () => {
+  beforeAll(() => {
+    vi.stubEnv('ADMIN_LOGIN', 'draw.test');
+    vi.stubEnv('ADMIN_PASSWORD', 'draw-test-only');
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('never overwrites an existing bracket until the tournament is reset', async () => {
+    const id = 'bsmi-shaxmat-2025';
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    const runDraw = () => draw(post('/api/draw', { tournamentId: id }, headers));
+    const act = (action: string) =>
+      matchAction(post(`/api/tournaments/${id}/matches`, { action }, headers), { params: Promise.resolve({ id }) });
+    const rules = async () => (await db.tournament.findUnique({ where: { id } }))?.rules;
+
+    expect((await runDraw()).status).toBe(201);
+    expect((await act('SIMULATE_ROUND')).status).toBe(200);
+    const withResults = structuredClone(await rules());
+
+    expect((await runDraw()).status).toBe(409);
+    expect(await rules()).toEqual(withResults);
+    expect((await db.drawSession.findMany({ where: { tournamentId: id } })).length).toBe(1);
+
+    expect((await act('RESET_TOURNAMENT')).status).toBe(200);
+    expect((await runDraw()).status).toBe(201);
   });
 });
