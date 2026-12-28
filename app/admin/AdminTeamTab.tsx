@@ -291,6 +291,8 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
           : `${member.fullName} kirishi qayta faollashtirildi`,
       );
       await loadTeam();
+    } catch {
+      onError('Saqlashda tarmoq xatosi yuz berdi');
     } finally {
       setBusy(false);
     }
@@ -312,6 +314,8 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
       onNotify(`${deleteTarget.fullName} jamoadan o‘chirildi`);
       setDeleteTarget(null);
       await loadTeam();
+    } catch {
+      onError('Saqlashda tarmoq xatosi yuz berdi');
     } finally {
       setBusy(false);
     }
@@ -454,6 +458,7 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
           </div>
           <select
             className="admin-select"
+            aria-label="Lavozim bo‘yicha saralash"
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
           >
@@ -466,6 +471,7 @@ export default function AdminTeamTab({ actor, sports, onNotify, onError }: Props
           </select>
           <select
             className="admin-select"
+            aria-label="Holat bo‘yicha saralash"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >

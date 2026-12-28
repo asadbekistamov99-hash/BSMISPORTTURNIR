@@ -79,7 +79,7 @@ export async function getClaimedAdmin(): Promise<ClaimedAdmin | null> {
   if (hasEnvAdminConfigured()) return null;
   if (globalForAuth.bsmiClaimedAdmin) return globalForAuth.bsmiClaimedAdmin;
   // A database error must not look like "no admin yet": that would open first-admin setup to anyone.
-  const user = await db.user.findFirst({ where: { role: 'SUPER_ADMIN' } });
+  const user = await db.user.findFirst({ where: { role: 'SUPER_ADMIN' }, orderBy: { createdAt: 'asc' } });
   if (!user?.email || !user.passwordHash) return null;
   globalForAuth.bsmiClaimedAdmin = { login: user.email, passwordHash: user.passwordHash };
   return globalForAuth.bsmiClaimedAdmin;

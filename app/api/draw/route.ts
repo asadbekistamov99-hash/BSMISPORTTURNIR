@@ -3,22 +3,22 @@ import { db } from '@/lib/db';
 import { createInitialBracket, labelSameNames, securePick } from '@/lib/bracket';
 import { canAccessSport } from '@/lib/admin-team';
 import { pushNotification } from '@/lib/notifications';
-import { authorizeAdminAction, getAdminActorFromRequest } from '@/lib/session';
+import { authorizeAdminAction } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    const actor = await getAdminActorFromRequest(request);
-    if (!actor) {
-      return NextResponse.json({ error: 'Ruxsat berilmagan' }, { status: 401 });
+    const auth = await authorizeAdminAction(request, 'viewDashboard', { requireCsrf: false });
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
     const sessions = await db.drawSession.findMany({
       include: { tournament: { include: { sport: true } }, events: { orderBy: { sequence: 'asc' } } },
       orderBy: { createdAt: 'desc' },
     });
     const scoped = sessions.filter((s: any) =>
-      canAccessSport(actor, s.tournament?.sport?.slug || s.tournament?.sportId),
+      canAccessSport(auth.actor, s.tournament?.sport?.slug || s.tournament?.sportId),
     );
     return NextResponse.json(scoped);
   } catch {

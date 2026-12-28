@@ -56,22 +56,30 @@ export async function POST(request: Request) {
         ? rawCourse
         : undefined;
 
-    let participant = await db.participant.findFirst({ where: { userId: decoded.uid } }).catch(() => null);
-
-    if (!participant) {
-      participant = await db.participant.create({
-        data: {
-          userId: decoded.uid,
-          firstName,
-          lastName,
-          faculty: faculty ?? null,
-          course: course ?? null,
-          consentAt: new Date(),
-        },
+    const participant = await db.$transaction(async (tx) => {
+      // Participant.userId needs a User row. Updating it also locks it, so parallel sign-ins create one participant.
+      const name = `${firstName} ${lastName}`;
+      await tx.user.upsert({
+        where: { id: decoded.uid },
+        update: { name },
+        create: { id: decoded.uid, email: `firebase:${decoded.uid}`, name },
       });
-    } else if (faculty !== undefined || course !== undefined) {
-      participant = await db.participant.update({
-        where: { id: participant.id },
+      const existing = await tx.participant.findFirst({ where: { userId: decoded.uid } });
+      if (!existing) {
+        return tx.participant.create({
+          data: {
+            userId: decoded.uid,
+            firstName,
+            lastName,
+            faculty: faculty ?? null,
+            course: course ?? null,
+            consentAt: new Date(),
+          },
+        });
+      }
+      if (faculty === undefined && course === undefined) return existing;
+      return tx.participant.update({
+        where: { id: existing.id },
         data: {
           firstName,
           lastName,
@@ -79,7 +87,7 @@ export async function POST(request: Request) {
           ...(course !== undefined ? { course } : {}),
         },
       });
-    }
+    });
 
     const registrations = await db.registration.findMany({
       where: { participantId: participant.id },

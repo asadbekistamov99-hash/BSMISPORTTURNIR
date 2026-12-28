@@ -5,13 +5,13 @@ services:
       POSTGRES_DB: bsmi_sport_turnir
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: ["bsmi-db:/var/lib/postgresql/data"]
   web:
     build: .
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/bsmi_sport_turnir
-      AUTH_SECRET: change-me-in-production
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET to a long random value}
     ports: ["3000:3000"]
     depends_on: [db]
 volumes:

@@ -1,13 +1,13 @@
 # BSMI Sport Turnir
 
-BSMI sport musobaqalarini boshqarish platformasi uchun Next.js foundation.
+BSMI sport musobaqalarini boshqarish platformasi: ochiq turnir sahifalari, ro‘yxatdan o‘tish, qur’a, natijalar, sportchi kabineti va rollarga bo‘lingan admin panel (Next.js, Prisma, PostgreSQL).
 
 ## Ishga tushirish
 
-Node.js 20+ o‘rnating, `npm install`, keyin `npm run dev` bajaring va `http://localhost:3000` manzilini oching.
+Node.js 22 o‘rnating, `npm ci`, keyin `npm run dev` bajaring va `http://localhost:3000` manzilini oching. `DATABASE_URL` berilmasa, development rejimida ma’lumotlar faqat xotirada turadi.
 
-Bu birinchi vertical slice: public UX, 9 sport katalogi, bracket ko‘rinishi, draw presentation prototipi va admin login UI mavjud. `DATABASE_URL`, Auth.js, Prisma migrations, server-side RBAC, referee actions va file storage production integratsiyasi keyingi bosqichdir; demo UI haqiqiy auth yoki database o‘rnini bosmaydi.
+PostgreSQL bilan: `DATABASE_URL` ni belgilang, `npm run db:push` va `npm run db:seed` bajaring.
 
-## Keyingi production ishlari
+Tekshirish: `npx prisma generate`, `npm run lint`, `npm test`, `npm run build`.
 
-Prisma schema va migrations qo‘shish; server transaction bilan cryptographically secure draw; Auth.js + MFA; object storage; Vitest/Playwright; Docker va backup/restore. Batafsil [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) da.
+Deploy va muhit o‘zgaruvchilari: [VERCEL.md](VERCEL.md). Rejalar: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).

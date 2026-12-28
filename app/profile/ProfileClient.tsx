@@ -559,7 +559,7 @@ export default function ProfileClient() {
         text: accept ? `Siz «${invite.teamName}» jamoasiga qo‘shildingiz.` : 'Taklif rad etildi.',
       });
     } catch {
-      setTeamFeedback({ type: 'err', text: 'Taklifga javob berishda xatolik yuz berdi.' });
+      setTeamFeedback({ type: 'err', text: 'Taklifga javob berib bo‘lmadi. Jamoa to‘lgan yoki o‘chirilgan bo‘lishi mumkin.' });
     } finally {
       setTeamActionBusy(false);
     }
@@ -1360,6 +1360,7 @@ export default function ProfileClient() {
                       />
                       <div className="form-row">
                         <select
+                          aria-label="Sport turi"
                           value={newTeamForm.sportSlug}
                           onChange={(e) => setNewTeamForm((f) => ({ ...f, sportSlug: e.target.value }))}
                           disabled={teamActionBusy}
@@ -1407,6 +1408,7 @@ export default function ProfileClient() {
                           <MailPlus size={16} className="gold-text" /> Jamoaga o‘yinchi taklif qilish
                         </h3>
                         <select
+                          aria-label="Jamoa"
                           value={inviteTargetTeamId}
                           onChange={(e) => setInviteTargetTeamId(e.target.value)}
                           disabled={teamActionBusy}
@@ -1470,6 +1472,7 @@ export default function ProfileClient() {
                 </div>
                 <select
                   className="admin-select"
+                  aria-label="Sport bo‘yicha saralash"
                   value={directorySportFilter}
                   onChange={(e) => setDirectorySportFilter(e.target.value)}
                 >

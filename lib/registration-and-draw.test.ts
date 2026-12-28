@@ -2,8 +2,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { GET as loginState, POST as login } from '@/app/api/auth/login/route';
 import { POST as draw } from '@/app/api/draw/route';
 import { GET as profileOverview } from '@/app/api/profile/overview/route';
+import { POST as review } from '@/app/api/registrations/[id]/review/route';
 import { POST as register } from '@/app/api/registrations/route';
+import { PATCH as setStatus } from '@/app/api/tournaments/[id]/route';
 import { GET as matchData, POST as matchAction } from '@/app/api/tournaments/[id]/matches/route';
+import { POST as createTournamentRoute } from '@/app/api/tournaments/route';
 import { db } from './db';
 import { buildReminderFeed } from './notifications';
 import { ADMIN_SESSION_COOKIE, signSessionToken } from './session';
@@ -70,6 +73,18 @@ describe('registration', () => {
 
     expect((await apply(' birinchi ', 'Boshqa', cookie)).status).toBe(409);
     expect(await people()).toEqual(['Birinchi Davolash', 'Ikkinchi Pediatriya']);
+  });
+
+  it('says "already applied" when a parallel request was saved first', async () => {
+    const tournamentId = await createTournament('badminton');
+    await db.tournament.update({ where: { id: tournamentId }, data: { status: 'REGISTRATION_OPEN' } });
+    const create = vi.spyOn(db.registration, 'create').mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }));
+    const response = await register(
+      post('/api/registrations', { tournamentId, firstName: 'Test', lastName: 'Poyga', consent: true }),
+    );
+    create.mockRestore();
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toContain('allaqachon');
   });
 });
 
@@ -241,5 +256,80 @@ describe('draw', () => {
     expect(await pick(best, best)).toBe(200);
     expect(await final()).toMatchObject({ winner, scoreA: best, scoreB: best });
     expect(buildReminderFeed().notifications.length).toBe(notified);
+  });
+
+  it('accepts only a real match and one of its two players', async () => {
+    const id = await createTournament('voleybol', 3);
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    expect((await draw(post('/api/draw', { tournamentId: id }, headers))).status).toBe(201);
+    const row = async () => (await db.tournament.findUnique({ where: { id } })) as any;
+    const before = await row();
+    const [match, bye] = before.rules.bracket.rounds[0].matches;
+    for (const [matchId, winner] of [['r9-m9', match.a], [match.id, 'Begona'], [match.id, bye.a], [bye.id, bye.a]]) {
+      const response = await matchAction(
+        post(`/api/tournaments/${id}/matches`, { action: 'PICK_WINNER', matchId, winner }, headers),
+        { params: Promise.resolve({ id }) },
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(await row()).toEqual(before);
+  });
+
+  it('keeps the participant list and status in step with the bracket after a draw', async () => {
+    const id = await createTournament('gandbol', 2);
+    const late = await db.participant.create({ data: { firstName: 'Kech', lastName: 'Qolgan', consentAt: new Date() } });
+    const pending = await db.registration.create({ data: { tournamentId: id, participantId: late.id, status: 'PENDING' } });
+    const [approved] = await db.registration.findMany({ where: { tournamentId: id, status: 'APPROVED' } });
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    expect((await draw(post('/api/draw', { tournamentId: id }, headers))).status).toBe(201);
+
+    const decide = async (regId: string, status: string) =>
+      (await review(post(`/api/registrations/${regId}/review`, { status }, headers), { params: Promise.resolve({ id: regId }) })).status;
+    const patch = async (status: string) =>
+      (await setStatus(post(`/api/tournaments/${id}`, { status }, headers), { params: Promise.resolve({ id }) })).status;
+    expect(await decide(pending.id, 'APPROVED')).toBe(409);
+    expect(await decide(approved.id, 'REJECTED')).toBe(409);
+    expect(await decide(pending.id, 'REJECTED')).toBe(200);
+    expect(await patch('REGISTRATION_OPEN')).toBe(409);
+    expect(await patch('CANCELLED')).toBe(200);
+  });
+
+  it('gives medals only when the tournament has a champion, and counts every tournament of a sport', async () => {
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    const stats = async () => {
+      const { analytics } = await (await profileOverview(new Request('http://127.0.0.1:3000/api/profile/overview'))).json();
+      const sum = (key: string) => analytics.facultyStats.reduce((n: number, f: any) => n + f[key], 0);
+      const sport = analytics.sportStats.find((s: any) => s.sportSlug === 'stol-tennisi');
+      return { silver: sum('silver'), bronze: sum('bronze'), done: sport?.completedMatches ?? 0, left: sport?.remainingMatches ?? 0 };
+    };
+    const start = await stats();
+    const id = await createTournament('stol-tennisi', 8);
+    await createTournament('stol-tennisi', 2);
+    expect((await draw(post('/api/draw', { tournamentId: id }, headers))).status).toBe(201);
+    const playRound = async () => {
+      const { rounds } = ((await db.tournament.findUnique({ where: { id } }))?.rules as any).bracket;
+      for (const m of rounds[rounds.length - 1].matches) {
+        const response = await matchAction(
+          post(`/api/tournaments/${id}/matches`, { action: 'PICK_WINNER', matchId: m.id, winner: m.a }, headers),
+          { params: Promise.resolve({ id }) },
+        );
+        expect(response.status).toBe(200);
+      }
+    };
+
+    await playRound();
+    expect(await stats()).toEqual({ silver: start.silver, bronze: start.bronze, done: start.done + 4, left: start.left + 3 + 1 });
+    await playRound();
+    await playRound();
+    expect(await stats()).toEqual({ silver: start.silver + 1, bronze: start.bronze + 2, done: start.done + 7, left: start.left + 1 });
+  });
+
+  it('ignores a bracket sent with a new tournament', async () => {
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    const response = await createTournamentRoute(
+      post('/api/tournaments', { name: 'Soxta', sportId: 'futbol', rules: { bracket: { champion: 'Soxta' } } }, headers),
+    );
+    expect(response.status).toBe(201);
+    expect((await response.json()).rules).toEqual({});
   });
 });

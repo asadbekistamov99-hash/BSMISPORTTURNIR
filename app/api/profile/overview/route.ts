@@ -183,7 +183,6 @@ export async function GET(request: Request) {
       const sportFacMap = sportSlug ? facultyBySportAccumulator.get(sportSlug) : undefined;
 
       let tCompletedMatches = 0;
-      let tTotalParticipants = sportParticipantsCount.get(sportSlug)?.count ?? 0;
 
       if (bracket?.rounds) {
         if (bracket.champion) {
@@ -200,7 +199,8 @@ export async function GET(request: Request) {
 
         const lastRound = bracket.rounds[bracket.rounds.length - 1];
         const finalMatch = lastRound?.matches?.[0];
-        if (finalMatch?.winner && finalMatch.a && finalMatch.b) {
+        // The latest round is the final only once there is a champion.
+        if (bracket.champion && finalMatch?.winner && finalMatch.a && finalMatch.b) {
           const runnerUp =
             finalMatch.winner.toLowerCase() === finalMatch.a.toLowerCase() ? finalMatch.b : finalMatch.a;
           const silverFac = resolveFacultyForMatchName(t.id, runnerUp);
@@ -213,7 +213,7 @@ export async function GET(request: Request) {
           }
         }
 
-        if (bracket.rounds.length >= 2) {
+        if (bracket.champion && bracket.rounds.length >= 2) {
           const semiRound = bracket.rounds[bracket.rounds.length - 2];
           for (const m of semiRound?.matches || []) {
             if (m.status === 'COMPLETED' && m.winner && m.a && m.b) {
@@ -282,7 +282,14 @@ export async function GET(request: Request) {
         }
       }
 
-      if (sportSlug && !sportStats.some((s) => s.sportSlug === sportSlug)) {
+      const tEntries = bracket?.totalEntries ?? (allApprovedRegs as any[]).filter((r) => r.tournamentId === t.id).length;
+      const remainingMatches = bracket?.champion ? 0 : Math.max(0, tEntries - 1 - tCompletedMatches);
+      const sportRow = sportStats.find((s) => s.sportSlug === sportSlug);
+      if (sportRow) {
+        sportRow.completedMatches += tCompletedMatches;
+        sportRow.remainingMatches += remainingMatches;
+        sportRow.hasChampion ||= Boolean(bracket?.champion);
+      } else if (sportSlug) {
         const spEntry = sportParticipantsCount.get(sportSlug);
         let topFaculty = '—';
         let topCount = -1;
@@ -294,15 +301,11 @@ export async function GET(request: Request) {
             }
           }
         }
-        const expectedTotal = Math.max(0, tTotalParticipants - 1);
-        const remainingMatches = bracket?.champion
-          ? 0
-          : Math.max(0, expectedTotal - tCompletedMatches);
 
         sportStats.push({
           sportSlug,
           sportName,
-          participants: tTotalParticipants,
+          participants: spEntry?.count ?? 0,
           completedMatches: tCompletedMatches,
           remainingMatches,
           hasChampion: Boolean(bracket?.champion),

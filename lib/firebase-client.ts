@@ -802,7 +802,9 @@ export async function respondToTeamInviteDoc(input: {
       const pendingEmails = Array.isArray(td.pendingEmails) ? td.pendingEmails.map(String) : [];
       const maxMembers = typeof td.maxMembers === 'number' ? td.maxMembers : 20;
 
-      if (!memberUids.includes(input.userUid) && memberUids.length < maxMembers) {
+      if (!memberUids.includes(input.userUid)) {
+        // Keep the invite pending; accepting it without joining would use it up.
+        if (memberUids.length >= maxMembers) throw new Error('Team is full');
         batch.update(teamRef, {
           memberUids: [...memberUids, input.userUid],
           memberNames: [...memberNames, input.userDisplayName.trim().slice(0, 120) || 'Sportchi'],

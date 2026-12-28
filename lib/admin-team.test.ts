@@ -12,6 +12,7 @@ import {
   verifyStaffPasswordHash,
   type AdminActor,
 } from './admin-team';
+import { POST as setupAdmin } from '@/app/api/auth/setup/route';
 import { db } from './db';
 import {
   ADMIN_SESSION_COOKIE,
@@ -33,6 +34,18 @@ const superAdmin: AdminActor = {
 };
 
 describe('admin team RBAC and credentials', () => {
+  it('refuses first-admin setup requests sent from another site', async () => {
+    const response = await setupAdmin(
+      new Request('http://localhost/api/auth/setup', {
+        method: 'POST',
+        headers: { origin: 'https://evil.example' },
+        body: JSON.stringify({ login: 'attacker', password: 'a-long-password' }),
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(await db.user.findMany({ where: { email: 'attacker' } })).toEqual([]);
+  });
+
   it('applies role permission defaults and allows per-member overrides', () => {
     const refereePerms = sanitizePermissions('REFEREE', { reviewRegistrations: true, manageTeam: false });
     expect(refereePerms.scoreMatches).toBe(true);

@@ -65,6 +65,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Nomi va sport turi majburiy' }, { status: 400 });
     }
 
+    if (name.length > 120) {
+      return NextResponse.json({ error: 'Turnir nomi 120 ta belgidan oshmasin' }, { status: 400 });
+    }
+
     const sport =
       (await db.sport.findFirst({ where: { slug: sportKey } })) ??
       (await db.sport.findFirst({ where: { id: sportKey } }));
@@ -85,7 +89,8 @@ export async function POST(request: Request) {
         name,
         sportId: sport.id,
         status: status as any,
-        rules: body.rules ?? {},
+        // Never taken from the request: rules hold the bracket, which only the draw may create.
+        rules: {},
       },
       include: { sport: true },
     });

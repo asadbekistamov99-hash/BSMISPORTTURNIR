@@ -1,3 +1,3 @@
 # Database
 
-Production schema uchun asosiy aggregate'lar: User/Role, Sport, Tournament/Rule, Participant/Team/Member, Registration/Review, DrawSession/Event, Bracket/Round/Slot, Match/Result/Revision, Certificate, AuditLog, ConsentRecord va UploadedFile. Private participant data public profile'dan alohida saqlanadi.
+Modellar uchun yagona manba — [prisma/schema.prisma](prisma/schema.prisma). Migratsiya fayllari yo‘q: sxema `npm run db:push` bilan qo‘llanadi, sport turlari `npm run db:seed` bilan yoziladi.
