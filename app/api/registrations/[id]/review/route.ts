@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { canAccessSport } from '@/lib/admin-team';
-import { pushNotification } from '@/lib/notifications';
-import { authorizeAdminAction } from '@/lib/session';
+import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
+import { authorizeAdminAction, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -58,7 +58,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       pushNotification({
         category: 'REGISTRATION',
         title: label,
-        message: `Ariza holati: ${body.status}. Batafsil ma’lumotni profilingizda ko‘rishingiz mumkin.`,
+        message: `Ariza holati: ${getStatusLabelUz(body.status)}. Batafsil ma’lumotni profilingizda ko‘rishingiz mumkin.`,
         href: '#profile',
         participantId: registration.participantId,
       });
@@ -81,6 +81,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     return NextResponse.json(registration);
   } catch {
-    return NextResponse.json({ error: 'Ro‘yxatdan o‘tish topilmadi' }, { status: 404 });
+    return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
 }

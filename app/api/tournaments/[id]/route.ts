@@ -56,15 +56,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const updated = await db.tournament.update({
-      where: { id },
+      // Fails when a draw or result was saved after the read above, so its status is not overwritten.
+      where: { id, updatedAt: existing.updatedAt },
       data: { status: status as any },
     });
-    pushNotification({
-      category: 'STATUS',
-      title: `${updated.name || 'Turnir'} holati yangilandi`,
-      message: `Yangi holat: ${getStatusLabelUz(status)}.`,
-      href: status === 'REGISTRATION_OPEN' ? '/register' : '#matches',
-    });
+    if (status !== 'DRAFT') {
+      pushNotification({
+        category: 'STATUS',
+        title: `${updated.name || 'Turnir'} holati yangilandi`,
+        message: `Yangi holat: ${getStatusLabelUz(status)}.`,
+        href: status === 'REGISTRATION_OPEN' ? '/register' : '#matches',
+      });
+    }
     try {
       await db.auditLog.create({
         data: {
@@ -82,7 +85,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // Ignore audit log failures
     }
     return NextResponse.json(updated);
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'P2025') {
+      return NextResponse.json({ error: 'Turnir hozirgina o‘zgardi. Sahifani yangilang.' }, { status: 409 });
+    }
     return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
 }

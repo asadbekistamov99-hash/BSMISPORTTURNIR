@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Activity, CheckCircle2, Download, FileSpreadsheet, RefreshCw, Trophy, Users } from 'lucide-react';
 import type { AdminActor } from '@/lib/admin-roles';
 import { escapeCsv } from '@/lib/csv';
+import { getStatusLabelUz } from '@/lib/notifications';
 
 type TournamentReportRow = {
   id: string;
@@ -233,7 +234,7 @@ export default function AdminReportsTab({ actor, onNotify, onError }: Props) {
                   <tr key={row.id}>
                     <td>
                       <b>{row.name}</b>
-                      <small>{row.status}</small>
+                      <small>{getStatusLabelUz(row.status)}</small>
                     </td>
                     <td>{row.sportName}</td>
                     <td>

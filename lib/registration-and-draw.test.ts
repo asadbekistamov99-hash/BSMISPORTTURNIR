@@ -2,11 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { GET as loginState, POST as login } from '@/app/api/auth/login/route';
 import { POST as draw } from '@/app/api/draw/route';
 import { GET as profileOverview } from '@/app/api/profile/overview/route';
+import { POST as saveProfile } from '@/app/api/profile/route';
 import { POST as review } from '@/app/api/registrations/[id]/review/route';
 import { POST as register } from '@/app/api/registrations/route';
 import { PATCH as setStatus } from '@/app/api/tournaments/[id]/route';
 import { GET as matchData, POST as matchAction } from '@/app/api/tournaments/[id]/matches/route';
-import { POST as createTournamentRoute } from '@/app/api/tournaments/route';
+import { GET as listTournaments, POST as createTournamentRoute } from '@/app/api/tournaments/route';
 import { db } from './db';
 import { buildReminderFeed } from './notifications';
 import { ADMIN_SESSION_COOKIE, signSessionToken } from './session';
@@ -202,6 +203,62 @@ describe('draw', () => {
     expect(winner.stats).toMatchObject({ winsCount: 1, lossesCount: 0 });
     const gold = Object.fromEntries(winner.analytics.facultyStats.map((f: any) => [f.faculty, f.gold]));
     expect(gold).toMatchObject({ Davolash: 0, Pediatriya: 1 });
+  });
+
+  it('keeps results after a rename, and never gives them to a namesake', async () => {
+    const id = await createTournament('shaxmat');
+    const other = await createTournament('shaxmat');
+    const cookies: string[] = [];
+    for (const [tournamentId, lastName] of [[id, 'Asl'], [id, 'Raqib'], [other, 'Asl']]) {
+      await db.tournament.update({ where: { id: tournamentId }, data: { status: 'REGISTRATION_OPEN' } });
+      const response = await register(
+        post('/api/registrations', { tournamentId, firstName: 'Nom', lastName, consent: true }),
+      );
+      cookies.push(response.headers.get('set-cookie')!.split(';')[0]);
+      await db.registration.update({ where: { id: (await response.json()).id }, data: { status: 'APPROVED' } });
+    }
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    const params = { params: Promise.resolve({ id }) };
+    expect((await draw(post('/api/draw', { tournamentId: id }, headers))).status).toBe(201);
+    const pick = { action: 'PICK_WINNER', matchId: 'r1-m1', winner: 'Nom Asl' };
+    expect((await matchAction(post(`/api/tournaments/${id}/matches`, pick, headers), params)).status).toBe(200);
+    const rename = { firstName: 'Yangi', lastName: 'Ism' };
+    expect((await saveProfile(post('/api/profile', rename, { cookie: cookies[0] }))).status).toBe(200);
+
+    const [champion, , namesake] = await Promise.all(
+      cookies.map(async (cookie) =>
+        (await profileOverview(new Request('http://127.0.0.1:3000/api/profile/overview', { headers: { cookie } }))).json(),
+      ),
+    );
+    expect(champion.stats).toMatchObject({ winsCount: 1, medals: { gold: 1 } });
+    expect(namesake.stats).toMatchObject({ winsCount: 0, medals: { gold: 0 } });
+    const data = await (await matchData(new Request('http://127.0.0.1:3000/'), params)).json();
+    expect(data.participants[0].name).toBe(data.bracket.champion);
+  });
+
+  it('shows a draft tournament to admins only', async () => {
+    const id = await createTournament('voleybol');
+    await db.tournament.update({ where: { id }, data: { status: 'DRAFT' } });
+    const cookie = `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}`;
+    for (const [headers, visible] of [[{}, false], [{ cookie }, true]] as const) {
+      const request = new Request('http://127.0.0.1:3000/api/tournaments', { headers });
+      const list = await (await listTournaments(request)).json();
+      expect(list.some((t: any) => t.id === id)).toBe(visible);
+      expect((await matchData(request, { params: Promise.resolve({ id }) })).status).toBe(visible ? 200 : 404);
+    }
+  });
+
+  it('does not overwrite a draw that finished while the status was being changed', async () => {
+    const id = await createTournament('voleybol');
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    const stale = { ...(await db.tournament.findUnique({ where: { id }, include: { sport: true } }))!, updatedAt: new Date(0) };
+    const read = vi.spyOn(db.tournament, 'findUnique').mockResolvedValueOnce(stale as any);
+    const response = await setStatus(post(`/api/tournaments/${id}`, { status: 'REGISTRATION_OPEN' }, headers), {
+      params: Promise.resolve({ id }),
+    });
+    read.mockRestore();
+    expect(response.status).toBe(409);
+    expect((await db.tournament.findUnique({ where: { id } }))?.status).toBe('DRAW_READY');
   });
 
   it('refuses to change the winner of an earlier round, but accepts its score', async () => {

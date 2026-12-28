@@ -25,7 +25,7 @@ export type TournamentBracket = {
   currentRound: number;
   champion: string | null;
   rounds: BracketRound[];
-  /** Participant id -> name used in the matches, only for people who share a name. */
+  /** Participant id -> name used in the matches. Older draws have only the people who share a name. */
   labels?: Record<string, string>;
 };
 

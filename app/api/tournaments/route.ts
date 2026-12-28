@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import type { TournamentBracket } from '@/lib/bracket';
 import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
 import { canAccessSport } from '@/lib/admin-team';
-import { authorizeAdminAction, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
+import { authorizeAdminAction, getAdminActorFromRequest, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
+import { getEnrichedTournaments } from '@/lib/tournament-data';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,33 +12,8 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const sportSlug = url.searchParams.get('sport')?.trim();
 
-    const tournaments = await db.tournament.findMany({
-      include: { sport: true },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const filtered = sportSlug
-      ? tournaments.filter((t: any) => t.sport?.slug === sportSlug || t.sportId === sportSlug)
-      : tournaments;
-
-    const approvedRegs = await db.registration.findMany({
-      where: { status: 'APPROVED' },
-    });
-    const countsByTournament = new Map<string, number>();
-    for (const reg of approvedRegs) {
-      countsByTournament.set(reg.tournamentId, (countsByTournament.get(reg.tournamentId) ?? 0) + 1);
-    }
-
-    const enriched = filtered.map((t: any) => {
-      const bracket = (t.rules as any)?.bracket as TournamentBracket | undefined;
-      return {
-        ...t,
-        approvedCount: countsByTournament.get(t.id) ?? 0,
-        bracket: bracket ?? null,
-      };
-    });
-
-    return NextResponse.json(enriched);
+    const isAdmin = Boolean(await getAdminActorFromRequest(request));
+    return NextResponse.json(await getEnrichedTournaments(sportSlug, isAdmin));
   } catch {
     return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
@@ -95,12 +70,14 @@ export async function POST(request: Request) {
       include: { sport: true },
     });
 
-    pushNotification({
-      category: 'STATUS',
-      title: `Yangi turnir: ${tournament.name}`,
-      message: `${sport.nameUz} bo‘yicha turnir yaratildi (${getStatusLabelUz(status)}).`,
-      href: `/sports/${sport.slug}`,
-    });
+    if (status !== 'DRAFT') {
+      pushNotification({
+        category: 'STATUS',
+        title: `Yangi turnir: ${tournament.name}`,
+        message: `${sport.nameUz} bo‘yicha turnir yaratildi (${getStatusLabelUz(status)}).`,
+        href: `/sports/${sport.slug}`,
+      });
+    }
 
     try {
       await db.auditLog.create({

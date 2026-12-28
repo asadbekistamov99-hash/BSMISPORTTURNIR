@@ -70,6 +70,13 @@ const STATUS_LABELS: Record<string, string> = {
   COMPLETED: 'Musobaqa yakunlandi',
   ARCHIVED: 'Arxivlandi',
   CANCELLED: 'Bekor qilindi',
+  // Registrations and team invites
+  PENDING: 'Kutilmoqda',
+  APPROVED: 'Tasdiqlandi',
+  NEEDS_CORRECTION: 'Tuzatish kerak',
+  REJECTED: 'Rad etildi',
+  ACCEPTED: 'Qabul qilindi',
+  DECLINED: 'Rad etildi',
 };
 
 export function getStatusLabelUz(status: string): string {

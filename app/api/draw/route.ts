@@ -62,8 +62,9 @@ export async function POST(request: Request) {
       id: r.participantId,
       name: `${r.participant.firstName} ${r.participant.lastName}`.trim(),
     }));
-    const labels = labelSameNames(entries);
-    const names = entries.map((e) => labels[e.id] ?? e.name);
+    // Kept for everyone: a later rename in the profile must not detach a person from their results.
+    const labels = { ...Object.fromEntries(entries.map((e) => [e.id, e.name])), ...labelSameNames(entries) };
+    const names = entries.map((e) => labels[e.id]);
     const shuffled = securePick(names);
     const bracket = { ...createInitialBracket(shuffled), labels };
     const firstRoundCount = bracket.rounds[0]?.matches.length ?? 0;
