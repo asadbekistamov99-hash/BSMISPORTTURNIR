@@ -252,6 +252,8 @@ export default function HomeClient({
   const notifTargetRef = useRef(notifTarget);
   notifSportRef.current = notifSport;
   notifTargetRef.current = notifTarget;
+  const activeTiersRef = useRef(activeTiers);
+  activeTiersRef.current = activeTiers;
 
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [profileRegs, setProfileRegs] = useState<ProfileRegistration[]>([]);
@@ -302,7 +304,7 @@ export default function HomeClient({
           const freshAlert = data.notifications.find(
             (n: NotificationItem) =>
               n.tierKey &&
-              activeTiers[n.tierKey] &&
+              activeTiersRef.current[n.tierKey] &&
               !announcedToastIdsRef.current.has(n.id),
           );
           if (freshAlert) {
