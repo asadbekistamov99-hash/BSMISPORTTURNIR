@@ -3,11 +3,15 @@ import { db } from '@/lib/db';
 import {
   buildSessionCookieHeader,
   claimInitialAdmin,
+  hasSameOriginOrRequestedWith,
   SERVICE_UNAVAILABLE_ERROR,
   signSessionToken,
 } from '@/lib/session';
 
 export async function POST(request: Request) {
+  if (!hasSameOriginOrRequestedWith(request)) {
+    return NextResponse.json({ error: 'CSRF himoyasi: ruxsatsiz so‘rov' }, { status: 403 });
+  }
   try {
     const body = await request.json().catch(() => null);
     const login = typeof body?.login === 'string' ? body.login : '';
