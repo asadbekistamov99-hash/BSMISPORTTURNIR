@@ -56,13 +56,16 @@ export async function POST(request: Request) {
     if (!firstName || !lastName) {
       return NextResponse.json({ error: 'Ism va familiyani kiriting' }, { status: 400 });
     }
+    if ([firstName, lastName, faculty].some((text) => text.length > 80)) {
+      return NextResponse.json({ error: 'Ism, familiya yoki fakultet nomi juda uzun' }, { status: 400 });
+    }
     if (course !== null && (!Number.isInteger(course) || course < 1 || course > 7)) {
       return NextResponse.json({ error: 'Kurs 1 dan 7 gacha bo‘lishi kerak' }, { status: 400 });
     }
 
     const existingId = getParticipantIdFromRequest(request);
     let participant = existingId
-      ? await db.participant.findUnique({ where: { id: existingId } }).catch(() => null)
+      ? await db.participant.findUnique({ where: { id: existingId } })
       : null;
 
     if (participant) {
