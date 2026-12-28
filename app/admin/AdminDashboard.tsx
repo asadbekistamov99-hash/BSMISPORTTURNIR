@@ -165,6 +165,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
   const [activeBracket, setActiveBracket] = useState<TournamentBracket | null>(null);
   const [activeParticipants, setActiveParticipants] = useState<MatchDetailParticipant[]>([]);
   const [matchBusy, setMatchBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
 
   const [regTournamentFilter, setRegTournamentFilter] = useState('ALL');
@@ -264,23 +265,33 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
     }
   }, [selectedTournamentId, loadSelectedTournamentDetail]);
 
-  const create = async (e?: FormEvent) => {
-    if (e) e.preventDefault();
+  const send = async (url: string, method: 'POST' | 'PATCH', body: object, failMessage: string) => {
     setError('');
     setNotice('');
-    const r = await fetch('/api/tournaments', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: JSON.stringify({ name, sportId }),
-    });
-    const data = await r.json();
-    if (!r.ok) {
-      setError(data.error || 'Turnir yaratilmadi');
-      return;
+    setSending(true);
+    try {
+      const r = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      if (!r.ok) setError(data.error || failMessage);
+      return r.ok;
+    } catch {
+      setError('Server bilan aloqa o‘rnatilmadi. Natija saqlanganini sahifani yangilab tekshiring.');
+      return false;
+    } finally {
+      setSending(false);
     }
+  };
+
+  const create = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    if (!(await send('/api/tournaments', 'POST', { name, sportId }, 'Turnir yaratilmadi'))) return;
     setShowCreate(false);
     setName('');
     setSportId('');
@@ -289,41 +300,14 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
   };
 
   const updateStatus = async (id: string, status: string) => {
-    setError('');
-    setNotice('');
-    const r = await fetch(`/api/tournaments/${id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: JSON.stringify({ status }),
-    });
-    const data = await r.json();
-    if (!r.ok) {
-      setError(data.error || 'Status yangilanmadi');
-      return;
-    }
+    if (!(await send(`/api/tournaments/${id}`, 'PATCH', { status }, 'Status yangilanmadi'))) return;
     setNotice('Turnir holati yangilandi');
     load();
   };
 
   const review = async (id: string, status: 'APPROVED' | 'REJECTED') => {
-    setError('');
-    setNotice('');
-    const r = await fetch(`/api/registrations/${id}/review`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: JSON.stringify({ status }),
-    });
-    const data = await r.json();
-    if (!r.ok) {
-      setError(data.error || 'Ariza holatini yangilashda xatolik');
-      return;
-    }
+    const url = `/api/registrations/${id}/review`;
+    if (!(await send(url, 'POST', { status }, 'Ariza holatini yangilashda xatolik'))) return;
     setNotice(status === 'APPROVED' ? 'Ariza tasdiqlandi' : 'Ariza rad etildi');
     load();
   };
@@ -541,8 +525,8 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
           )}
         </div>
 
-        {error && <div className="admin-alert error">{error}</div>}
-        {notice && <div className="admin-alert success">{notice}</div>}
+        {error && <div className="admin-alert error" role="alert">{error}</div>}
+        {notice && <div className="admin-alert success" role="status">{notice}</div>}
 
         {section === 'dashboard' && canViewDashboard && (
           <>
@@ -655,6 +639,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                   </div>
                   <select
                     className="admin-select"
+                    aria-label={`${t.name}: holati`}
                     value={t.status}
                     onChange={(e) => updateStatus(t.id, e.target.value)}
                   >
@@ -698,6 +683,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                 <Search size={14} />
                 <input
                   type="search"
+                  aria-label="Arizalarni qidirish"
                   value={regSearch}
                   onChange={(e) => setRegSearch(e.target.value)}
                   placeholder="Jamoa, ism yoki fakultet qidirish..."
@@ -705,6 +691,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
               </div>
               <select
                 className="admin-select"
+                aria-label="Turnir bo‘yicha saralash"
                 value={regTournamentFilter}
                 onChange={(e) => setRegTournamentFilter(e.target.value)}
               >
@@ -717,6 +704,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
               </select>
               <select
                 className="admin-select"
+                aria-label="Holat bo‘yicha saralash"
                 value={regStatusFilter}
                 onChange={(e) => setRegStatusFilter(e.target.value)}
               >
@@ -744,10 +732,20 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                     <span className={`status ${r.status.toLowerCase()}`}>{r.status}</span>
                     {r.status === 'PENDING' && (
                       <div className="row-actions">
-                        <button type="button" className="approve" onClick={() => review(r.id, 'APPROVED')}>
+                        <button
+                          type="button"
+                          className="approve"
+                          disabled={sending}
+                          onClick={() => review(r.id, 'APPROVED')}
+                        >
                           Tasdiqlash
                         </button>
-                        <button type="button" className="reject" onClick={() => review(r.id, 'REJECTED')}>
+                        <button
+                          type="button"
+                          className="reject"
+                          disabled={sending}
+                          onClick={() => review(r.id, 'REJECTED')}
+                        >
                           Rad etish
                         </button>
                       </div>
@@ -791,6 +789,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
               <div className="draw-launcher">
                 <select
                   className="admin-select"
+                  aria-label="Turnir"
                   value={selectedTournamentId}
                   onChange={(e) => setSelectedTournamentId(e.target.value)}
                 >
@@ -1064,19 +1063,20 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
       {showCreate && canManageTournaments && (
         <div className="overlay">
           <form className="modal login" onSubmit={create}>
-            <button type="button" className="close" onClick={() => setShowCreate(false)}>
+            <button type="button" className="close" aria-label="Yopish" onClick={() => setShowCreate(false)}>
               ×
             </button>
             <h2>
               Yangi <em>turnir</em>
             </h2>
             <input
+              aria-label="Turnir nomi"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Turnir nomi"
               required
             />
-            <select value={sportId} onChange={(e) => setSportId(e.target.value)} required>
+            <select aria-label="Sport turi" value={sportId} onChange={(e) => setSportId(e.target.value)} required>
               <option value="">Sportni tanlang</option>
               {scopedSports.map((s) => (
                 <option value={s.slug} key={s.slug}>
@@ -1084,7 +1084,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                 </option>
               ))}
             </select>
-            <button className="btn gold" type="submit" disabled={!name.trim() || !sportId}>
+            <button className="btn gold" type="submit" disabled={sending || !name.trim() || !sportId}>
               Saqlash
             </button>
           </form>

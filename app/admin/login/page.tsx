@@ -99,6 +99,7 @@ export default function AdminLoginPage() {
         </p>
 
         <input
+          aria-label="Login"
           value={login}
           onChange={(e) => setLogin(e.target.value)}
           placeholder="Admin yoki xodim logini"
@@ -107,6 +108,7 @@ export default function AdminLoginPage() {
         />
         <input
           type="password"
+          aria-label="Parol"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder={setupRequired ? 'Parol (kamida 10 belgi)' : 'Parol'}
@@ -116,6 +118,7 @@ export default function AdminLoginPage() {
         {setupRequired && (
           <input
             type="password"
+            aria-label="Parolni tasdiqlang"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="Parolni tasdiqlang"
@@ -124,7 +127,7 @@ export default function AdminLoginPage() {
           />
         )}
 
-        {error && <p className="login-error">{error}</p>}
+        {error && <p className="login-error" role="alert">{error}</p>}
 
         <button className="btn gold" type="submit" disabled={checking || submitting}>
           {submitting
