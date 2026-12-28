@@ -1,3 +1,5 @@
 # Testing
 
-Keyingi bosqich testlari: bracket/BYE va draw invariants uchun unit; registrations, approval va referee result uchun integration; shortcut, mobile navigation, refresh/reconnect va RBAC uchun Playwright E2E. Hozirgi slice manual browser verification uchun tayyor.
+`npm test` — Vitest: setka, ro‘yxatdan o‘tish, qur’a, natijalar, admin ruxsatlari, sessiyalar va CSV. Testlar xotiradagi baza bilan ishlaydi, shuning uchun foreign key va unique cheklovlarini PostgreSQL bilan alohida tekshiring.
+
+Brauzer (E2E) va `firestore.rules` testlari yo‘q.

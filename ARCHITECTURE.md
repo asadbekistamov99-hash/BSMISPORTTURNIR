@@ -1,3 +1,5 @@
 # Arxitektura
 
-Next.js App Router frontend + Route Handlers/Server Actions + PostgreSQL/Prisma + Auth.js. Public pages server-rendered, admin/referee actions server-side authorization bilan himoyalanadi. Draw service transaction, snapshot, audit event va realtime broadcast qatlamlaridan iborat bo‘ladi.
+Next.js App Router (sahifalar va Route Handlers) + Prisma/PostgreSQL. Admin va ishtirokchi sessiyalari — HMAC bilan imzolangan cookie (`lib/session.ts`); admin ruxsatlari rol, alohida ruxsatlar va sport doirasi bo‘yicha serverda tekshiriladi. Sportchi kabineti, jamoalar va takliflar Firebase Auth/Firestore’da saqlanadi (`firestore.rules`).
+
+Turnir setkasi `Tournament.rules.bracket` JSON maydonida turadi. Xabarnomalar server xotirasida turadi va qayta ishga tushganda yo‘qoladi. Realtime yo‘q: sahifa xabarnomalarni har 20 soniyada so‘raydi.
