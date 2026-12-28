@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GET as loginState, POST as login } from '@/app/api/auth/login/route';
+import { GET as audit } from '@/app/api/audit/route';
 import { POST as draw } from '@/app/api/draw/route';
+import { GET as notifications } from '@/app/api/notifications/route';
 import { GET as profileOverview } from '@/app/api/profile/overview/route';
 import { POST as saveProfile } from '@/app/api/profile/route';
 import { POST as review } from '@/app/api/registrations/[id]/review/route';
@@ -9,6 +11,7 @@ import { PATCH as setStatus } from '@/app/api/tournaments/[id]/route';
 import { GET as matchData, POST as matchAction } from '@/app/api/tournaments/[id]/matches/route';
 import { GET as listTournaments, POST as createTournamentRoute } from '@/app/api/tournaments/route';
 import { db } from './db';
+import { loadNotifications } from './notification-store';
 import { buildReminderFeed } from './notifications';
 import { ADMIN_SESSION_COOKIE, signSessionToken } from './session';
 
@@ -34,7 +37,7 @@ describe('without real data', () => {
   it('starts with no tournaments, participants, notifications or scheduled matches', async () => {
     expect(await db.tournament.findMany()).toEqual([]);
     expect(await db.participant.findMany()).toEqual([]);
-    expect(buildReminderFeed()).toEqual({ notifications: [], schedules: [] });
+    expect(buildReminderFeed({}, await loadNotifications())).toEqual({ notifications: [], schedules: [] });
   });
 });
 
@@ -236,6 +239,39 @@ describe('draw', () => {
     expect(data.participants[0].name).toBe(data.bracket.champion);
   });
 
+  it('stores notifications, shows a review result only to its applicant, and keeps them out of the audit log', async () => {
+    const tournamentId = await createTournament('voleybol');
+    await db.tournament.update({ where: { id: tournamentId }, data: { status: 'REGISTRATION_OPEN' } });
+    const applied = await register(
+      post('/api/registrations', { tournamentId, firstName: 'Xabar', lastName: 'Oluvchi', consent: true }),
+    );
+    const cookie = applied.headers.get('set-cookie')!.split(';')[0];
+    const { id } = await applied.json();
+    const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await signSessionToken('draw.test')}` };
+    const approve = () =>
+      review(post(`/api/registrations/${id}/review`, { status: 'APPROVED' }, headers), { params: Promise.resolve({ id }) });
+    const seenWith = async (init: Record<string, string>) => {
+      const response = await notifications(new Request('http://127.0.0.1:3000/api/notifications', { headers: init }));
+      return (await response.json()).notifications.filter((n: any) => n.title === 'Arizangiz tasdiqlandi');
+    };
+
+    expect((await approve()).status).toBe(200);
+    const [own] = await seenWith({ cookie });
+    expect(own).toMatchObject({ category: 'REGISTRATION', id: expect.any(String), createdAt: expect.any(String) });
+    expect(own).not.toHaveProperty('participantId');
+    expect(await seenWith({})).toEqual([]);
+    const log = await (await audit(new Request('http://127.0.0.1:3000/api/audit', { headers }))).json();
+    expect(log.length).toBeGreaterThan(0);
+    expect(log.some((row: any) => row.entityType === 'Notification')).toBe(false);
+
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    vi.spyOn(db.auditLog, 'create').mockRejectedValueOnce(new Error('db down'));
+    expect((await approve()).status).toBe(200);
+    vi.spyOn(db.auditLog, 'findMany').mockRejectedValueOnce(new Error('db down'));
+    expect((await notifications(new Request('http://127.0.0.1:3000/api/notifications'))).status).toBe(503);
+    vi.restoreAllMocks();
+  });
+
   it('shows a draft tournament to admins only', async () => {
     const id = await createTournament('voleybol');
     await db.tournament.update({ where: { id }, data: { status: 'DRAFT' } });
@@ -309,10 +345,10 @@ describe('draw', () => {
 
     expect(await pick(worst, best)).toBe(200);
     expect(await final()).toMatchObject({ winner, scoreA: worst, scoreB: best });
-    const notified = buildReminderFeed().notifications.length;
+    const notified = (await loadNotifications()).length;
     expect(await pick(best, best)).toBe(200);
     expect(await final()).toMatchObject({ winner, scoreA: best, scoreB: best });
-    expect(buildReminderFeed().notifications.length).toBe(notified);
+    expect((await loadNotifications()).length).toBe(notified);
   });
 
   it('accepts only a real match and one of its two players', async () => {

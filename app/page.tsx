@@ -1,4 +1,5 @@
 import HomeClient from './HomeClient';
+import { loadNotifications } from '@/lib/notification-store';
 import { buildReminderFeed } from '@/lib/notifications';
 import { getEnrichedTournaments, getTournamentMatchesData } from '@/lib/tournament-data';
 
@@ -11,11 +12,12 @@ export default async function HomePage() {
   const defaultTournament =
     tournaments.find((t) => t.sport?.slug === initialSportSlug) || tournaments[0] || null;
 
-  const [detail, feed] = await Promise.all([
+  const [detail, stored] = await Promise.all([
     defaultTournament ? getTournamentMatchesData(defaultTournament.id).catch(() => null) : Promise.resolve(null),
-    Promise.resolve(buildReminderFeed()),
+    loadNotifications().catch(() => []),
   ]);
 
+  const feed = buildReminderFeed({}, stored);
   const publicNotifications = feed.notifications.map(({ participantId: _pid, ...pub }) => pub);
 
   return (

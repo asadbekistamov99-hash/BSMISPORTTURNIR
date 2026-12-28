@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
+import { pushNotification } from '@/lib/notification-store';
+import { getStatusLabelUz } from '@/lib/notifications';
 import { canAccessSport } from '@/lib/admin-team';
 import { authorizeAdminAction, getAdminActorFromRequest, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 import { getEnrichedTournaments } from '@/lib/tournament-data';
@@ -71,7 +72,7 @@ export async function POST(request: Request) {
     });
 
     if (status !== 'DRAFT') {
-      pushNotification({
+      await pushNotification({
         category: 'STATUS',
         title: `Yangi turnir: ${tournament.name}`,
         message: `${sport.nameUz} bo‘yicha turnir yaratildi (${getStatusLabelUz(status)}).`,
