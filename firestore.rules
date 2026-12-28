@@ -310,7 +310,12 @@ service cloud.firestore {
     match /teams/{teamId} {
       allow get: if isValidId(teamId)
         && isVerifiedUser()
-        && (isAdmin() || (resource != null && (request.auth.uid in existing().memberUids || existing().captainUid == request.auth.uid)));
+        && (isAdmin() || (resource != null && (
+          request.auth.uid in existing().memberUids
+          || existing().captainUid == request.auth.uid
+          // An invited player reads the team in order to join it.
+          || request.auth.token.email in existing().pendingEmails
+        )));
       allow list: if isVerifiedUser()
         && (request.auth.uid in existing().memberUids || existing().captainUid == request.auth.uid || isAdmin());
 
