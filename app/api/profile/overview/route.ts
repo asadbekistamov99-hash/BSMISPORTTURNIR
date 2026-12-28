@@ -57,17 +57,15 @@ export async function GET(request: Request) {
     const participantId = getParticipantIdFromRequest(request);
 
     const participant = participantId
-      ? await db.participant.findUnique({ where: { id: participantId } }).catch(() => null)
+      ? await db.participant.findUnique({ where: { id: participantId } })
       : null;
 
     const registrations = participantId
-      ? await db.registration
-          .findMany({
-            where: { participantId },
-            include: { tournament: { include: { sport: true } } },
-            orderBy: { createdAt: 'desc' },
-          })
-          .catch(() => [])
+      ? await db.registration.findMany({
+          where: { participantId },
+          include: { tournament: { include: { sport: true } } },
+          orderBy: { createdAt: 'desc' },
+        })
       : [];
 
     const fullName =
@@ -75,20 +73,15 @@ export async function GET(request: Request) {
         ? `${participant.firstName || ''} ${participant.lastName || ''}`.trim()
         : displayNameParam;
 
-    const [allTournaments, allApprovedRegs] = await Promise.all([
-      db.tournament
-        .findMany({
-          include: { sport: true },
-          orderBy: { createdAt: 'desc' },
-        })
-        .catch(() => []),
-      db.registration
-        .findMany({
-          where: { status: 'APPROVED' },
-          include: { participant: true, tournament: { include: { sport: true } } },
-        })
-        .catch(() => []),
+    const [tournaments, allApprovedRegs] = await Promise.all([
+      db.tournament.findMany({ include: { sport: true }, orderBy: { createdAt: 'desc' } }),
+      db.registration.findMany({
+        where: { status: 'APPROVED' },
+        include: { participant: true, tournament: { include: { sport: true } } },
+      }),
     ]);
+    const allTournaments = tournaments.filter((t) => t.status !== 'DRAFT');
+    const playedIn = new Set(registrations.filter((r) => r.status === 'APPROVED').map((r) => r.tournamentId));
 
     // Map participant display name -> faculty for each tournament (and global fallback)
     const participantFacultyByTournament = new Map<string, Map<string, string>>();
@@ -177,7 +170,11 @@ export async function GET(request: Request) {
 
     for (const t of allTournaments as any[]) {
       const bracket = (t.rules as any)?.bracket as TournamentBracket | undefined;
-      const nameLower = ((participantId && bracket?.labels?.[participantId]) || fullName).toLowerCase();
+      // Someone with the same name in a tournament this person did not play in is another person.
+      const nameLower =
+        participant && !playedIn.has(t.id)
+          ? ''
+          : ((participantId && bracket?.labels?.[participantId]) || fullName).toLowerCase();
       const sportSlug = t.sport?.slug || t.sportId || '';
       const sportName = t.sport?.nameUz || sportSlug || 'Sport';
       const sportFacMap = sportSlug ? facultyBySportAccumulator.get(sportSlug) : undefined;

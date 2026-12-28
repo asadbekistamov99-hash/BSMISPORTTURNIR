@@ -5,6 +5,7 @@ import { CalendarDays, Search, Trophy, Users } from 'lucide-react';
 import { getStageSteps, type TournamentBracket } from '@/lib/bracket';
 import ChainedBracket from '@/components/ChainedBracket';
 import SportInsightsSection from '@/components/SportInsightsSection';
+import { getStatusLabelUz } from '@/lib/notifications';
 import type { SportScheduleEntry } from '@/lib/sport-insights';
 
 type ParticipantItem = {
@@ -20,16 +21,6 @@ type TournamentData = {
   name: string;
   status: string;
   sport?: { slug: string; nameUz: string; isTeam: boolean };
-};
-
-const STATUS_UZ: Record<string, string> = {
-  DRAFT: 'Qoralama',
-  REGISTRATION_OPEN: 'Ro‘yxat ochiq',
-  REGISTRATION_CLOSED: 'Ro‘yxat yopiq',
-  DRAW_READY: 'Qur’aga tayyor',
-  DRAW_COMPLETED: 'Qur’a yakunlandi',
-  IN_PROGRESS: 'Jarayonda',
-  COMPLETED: 'Yakunlangan',
 };
 
 export default function SportRosterAndBracket({
@@ -85,7 +76,7 @@ export default function SportRosterAndBracket({
             <p className="sport-meta-line">
               {tournament && (
                 <>
-                  <span>{STATUS_UZ[tournament.status] || tournament.status}</span>
+                  <span>{getStatusLabelUz(tournament.status)}</span>
                   <span aria-hidden="true">·</span>
                 </>
               )}

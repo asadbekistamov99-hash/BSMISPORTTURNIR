@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
+import { nameKey } from '@/lib/bracket';
 import { db } from '@/lib/db';
 import { verifyFirebaseIdToken } from '@/lib/firebase-token';
 import {
   buildParticipantCookieHeader,
+  getParticipantIdFromRequest,
   hasSameOriginOrRequestedWith,
   signParticipantToken,
 } from '@/lib/session';
@@ -66,6 +68,19 @@ export async function POST(request: Request) {
       });
       const existing = await tx.participant.findFirst({ where: { userId: decoded.uid } });
       if (!existing) {
+        // Someone who applied on this device before signing in keeps those applications.
+        const cookieId = getParticipantIdFromRequest(request);
+        const earlier = cookieId ? await tx.participant.findUnique({ where: { id: cookieId } }) : null;
+        if (earlier && !earlier.userId && nameKey(`${earlier.firstName} ${earlier.lastName}`) === nameKey(name)) {
+          return tx.participant.update({
+            where: { id: earlier.id },
+            data: {
+              userId: decoded.uid,
+              ...(faculty !== undefined ? { faculty } : {}),
+              ...(course !== undefined ? { course } : {}),
+            },
+          });
+        }
         return tx.participant.create({
           data: {
             userId: decoded.uid,

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { getStageSteps, type BracketRound, type TournamentBracket } from '@/lib/bracket';
 import ChainedBracket from '@/components/ChainedBracket';
+import { getStatusLabelUz } from '@/lib/notifications';
 import { sportRules } from '@/lib/sports';
 import {
   canAccessSport,
@@ -386,6 +387,8 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
     window.location.assign('/');
   };
 
+  // The draw adds " (1)", " (2)" to people who share a name.
+  const sameNamePeople = activeParticipants.filter((p) => activeBracket?.labels?.[p.id] && / \(\d+\)$/.test(p.name));
   const pendingCount = registrations.filter((r) => r.status === 'PENDING').length;
   const approvedCount = registrations.filter((r) => r.status === 'APPROVED').length;
   const totalBracketApproved = scopedItems.reduce((sum, t) => sum + (t.approvedCount ?? 0), 0);
@@ -561,7 +564,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                           {t.sport?.nameUz || ''} · {t.approvedCount ?? 0} ta ishtirokchi
                         </small>
                       </div>
-                      <span className={`status ${t.status.toLowerCase()}`}>{t.status}</span>
+                      <span className={`status ${t.status.toLowerCase()}`}>{getStatusLabelUz(t.status)}</span>
                       {(canScoreMatches || canRunDraw) && (
                         <button
                           type="button"
@@ -649,7 +652,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                       </option>
                     ))}
                     {!statusOptions.some(([val]) => val === t.status) && (
-                      <option value={t.status}>{t.status}</option>
+                      <option value={t.status}>{getStatusLabelUz(t.status)}</option>
                     )}
                   </select>
                   {(canScoreMatches || canRunDraw) && (
@@ -729,7 +732,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                         {r.participant.course ? ` (${r.participant.course}-kurs)` : ''}
                       </small>
                     </div>
-                    <span className={`status ${r.status.toLowerCase()}`}>{r.status}</span>
+                    <span className={`status ${r.status.toLowerCase()}`}>{getStatusLabelUz(r.status)}</span>
                     {r.status === 'PENDING' && (
                       <div className="row-actions">
                         <button
@@ -772,7 +775,7 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                     </small>
                   </div>
                   {t ? (
-                    <span className={`status ${t.status.toLowerCase()}`}>{t.status}</span>
+                    <span className={`status ${t.status.toLowerCase()}`}>{getStatusLabelUz(t.status)}</span>
                   ) : (
                     <span className="muted">Turnir yo‘q</span>
                   )}
@@ -878,11 +881,10 @@ export default function AdminDashboard({ initialActor }: { initialActor: AdminAc
                       Avval hisobni ({resultLabel.toLowerCase()}) yozing, keyin g‘olibni bosing. Hisob noma’lum bo‘lsa, bo‘sh
                       qoldiring.
                     </p>
-                    {activeParticipants.some((p) => activeBracket.labels?.[p.id]) && (
+                    {sameNamePeople.length > 0 && (
                       <p className="score-hint">
                         Bir xil ismlar:{' '}
-                        {activeParticipants
-                          .filter((p) => activeBracket.labels?.[p.id])
+                        {sameNamePeople
                           .map((p) => `${p.name} — ${p.faculty || 'fakulteti yozilmagan'}${p.course ? `, ${p.course}-kurs` : ''}`)
                           .join('; ')}
                       </p>

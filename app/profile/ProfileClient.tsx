@@ -54,6 +54,7 @@ import {
   type NotificationPreferences,
   type PublicAthleteProfile,
 } from '@/lib/firebase-client';
+import { getStatusLabelUz } from '@/lib/notifications';
 import { getSport, sportRules } from '@/lib/sports';
 
 type TabKey = 'overview' | 'passport' | 'matches' | 'teams' | 'directory' | 'settings';
@@ -158,6 +159,7 @@ export default function ProfileClient() {
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewFailed, setOverviewFailed] = useState(false);
 
   const [publicTarget, setPublicTarget] = useState<PublicAthleteProfile | null>(null);
   const [publicTargetLoading, setPublicTargetLoading] = useState(false);
@@ -258,12 +260,11 @@ export default function ProfileClient() {
         qs.set('displayName', firestoreProfile?.displayName || firebaseUser?.displayName || '');
       }
       const res = await fetch(`/api/profile/overview?${qs.toString()}`);
-      if (res.ok) {
-        const data = (await res.json()) as OverviewData;
-        setOverview(data);
-      }
+      if (!res.ok) throw new Error('overview failed');
+      setOverview((await res.json()) as OverviewData);
+      setOverviewFailed(false);
     } catch {
-      // Ignore transient network error
+      setOverviewFailed(true);
     } finally {
       setOverviewLoading(false);
     }
@@ -725,6 +726,11 @@ export default function ProfileClient() {
 
   return (
     <main className="profile-page-shell">
+      {overviewFailed && (
+        <p className="load-notice" role="alert">
+          Natija va arizalaringiz hozir yuklanmadi. Birozdan keyin sahifani yangilang.
+        </p>
+      )}
       <header className="topbar">
         <Link href="/" className="brand">
           <img src="/images.jpg" alt="BSMI logotipi" />
@@ -1184,7 +1190,7 @@ export default function ProfileClient() {
                           <b>{reg.tournament?.name || 'BSMI Turnir'}</b>
                           <small>{reg.tournament?.sport?.nameUz || ''}</small>
                         </div>
-                        <span className={`status ${reg.status.toLowerCase()}`}>{reg.status}</span>
+                        <span className={`status ${reg.status.toLowerCase()}`}>{getStatusLabelUz(reg.status)}</span>
                       </div>
                     ))}
                   </div>
@@ -1255,7 +1261,7 @@ export default function ProfileClient() {
                                 </button>
                               </div>
                             ) : (
-                              <span className={`status ${inv.status.toLowerCase()}`}>{inv.status}</span>
+                              <span className={`status ${inv.status.toLowerCase()}`}>{getStatusLabelUz(inv.status)}</span>
                             )}
                           </div>
                         );
@@ -1338,7 +1344,7 @@ export default function ProfileClient() {
                                 <b>{inv.toEmail}</b>
                                 <small>{inv.teamName}</small>
                               </div>
-                              <span className={`status ${inv.status.toLowerCase()}`}>{inv.status}</span>
+                              <span className={`status ${inv.status.toLowerCase()}`}>{getStatusLabelUz(inv.status)}</span>
                             </div>
                           ))}
                         </div>

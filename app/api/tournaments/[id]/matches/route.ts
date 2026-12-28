@@ -5,57 +5,23 @@ import {
   type TournamentBracket,
 } from '@/lib/bracket';
 import { canAccessSport, hasPermission } from '@/lib/admin-team';
-import { getSchedulesForSport, pushNotification } from '@/lib/notifications';
+import { pushNotification } from '@/lib/notifications';
 import { getAdminActorFromRequest, hasAdminCsrfHeaderOrOrigin } from '@/lib/session';
+import { getTournamentMatchesData } from '@/lib/tournament-data';
 
 export const dynamic = 'force-dynamic';
 
 const isScore = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 99999;
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
-    const tournament = await db.tournament.findUnique({
-      where: { id },
-      include: { sport: true },
-    });
-    if (!tournament) {
+    const data = await getTournamentMatchesData(id);
+    if (!data || (data.tournament.status === 'DRAFT' && !(await getAdminActorFromRequest(request)))) {
       return NextResponse.json({ error: 'Turnir topilmadi' }, { status: 404 });
     }
-
-    const registrations = await db.registration.findMany({
-      where: { tournamentId: id, status: 'APPROVED' },
-      include: { participant: true },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    const bracket = ((tournament.rules as any)?.bracket as TournamentBracket | undefined) ?? null;
-    const participants = registrations.map((r: any, index: number) => ({
-      id: r.participantId,
-      registrationId: r.id,
-      seed: index + 1,
-      name:
-        bracket?.labels?.[r.participantId] ??
-        `${r.participant?.firstName ?? ''} ${r.participant?.lastName ?? ''}`.trim(),
-      faculty: r.participant?.faculty || '',
-      course: r.participant?.course ?? null,
-    }));
-
-    const sportSlug = (tournament as any).sport?.slug || '';
-    const schedules = sportSlug ? getSchedulesForSport(sportSlug) : [];
-
-    return NextResponse.json({
-      tournament: {
-        id: tournament.id,
-        name: tournament.name,
-        status: tournament.status,
-        sport: (tournament as any).sport,
-      },
-      bracket,
-      participants,
-      schedules,
-    });
+    return NextResponse.json(data);
   } catch {
     return NextResponse.json({ error: 'Turnir ma’lumotlari yuklanmadi' }, { status: 500 });
   }

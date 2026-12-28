@@ -21,7 +21,8 @@ export type PublicParticipant = {
   course: number | null;
 };
 
-export async function getEnrichedTournaments(sportSlug?: string): Promise<EnrichedTournament[]> {
+/** Drafts are visible to admins only. */
+export async function getEnrichedTournaments(sportSlug?: string, includeDrafts = false): Promise<EnrichedTournament[]> {
   const [tournaments, approvedRegs] = await Promise.all([
     db.tournament.findMany({
       include: { sport: true },
@@ -32,9 +33,11 @@ export async function getEnrichedTournaments(sportSlug?: string): Promise<Enrich
     }),
   ]);
 
-  const filtered = sportSlug
-    ? tournaments.filter((t: any) => t.sport?.slug === sportSlug || t.sportId === sportSlug)
-    : tournaments;
+  const filtered = tournaments.filter(
+    (t: any) =>
+      (includeDrafts || t.status !== 'DRAFT') &&
+      (!sportSlug || t.sport?.slug === sportSlug || t.sportId === sportSlug),
+  );
 
   const countsByTournament = new Map<string, number>();
   for (const reg of approvedRegs) {

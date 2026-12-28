@@ -35,6 +35,7 @@ import ChainedBracket from '@/components/ChainedBracket';
 import { useFirebaseAuth } from '@/components/FirebaseAuthProvider';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 import SportInsightsSection from '@/components/SportInsightsSection';
+import { getStatusLabelUz } from '@/lib/notifications';
 import { getSport, sportRules } from '@/lib/sports';
 import type { SportScheduleEntry } from '@/lib/sport-insights';
 import type { EnrichedTournament, PublicParticipant } from '@/lib/tournament-data';
@@ -51,16 +52,6 @@ const sports = [
   ['Gandbol', 'sprite-7', 'Jamoaviy', 'purple', 'gandbol', true],
   ['Yugurish', 'sprite-8', 'Individual', 'lime', 'yugurish', false],
 ] as const;
-
-const STATUS_LABELS_UZ: Record<string, string> = {
-  DRAFT: 'Qoralama',
-  REGISTRATION_OPEN: 'Ro‘yxatdan o‘tish ochiq',
-  REGISTRATION_CLOSED: 'Ro‘yxat yopilgan',
-  DRAW_READY: 'Qur’aga tayyor',
-  DRAW_COMPLETED: 'Qur’a yakunlandi',
-  IN_PROGRESS: 'Musobaqa jarayonida',
-  COMPLETED: 'Yakunlangan',
-};
 
 type ProfileData = {
   id: string;
@@ -961,7 +952,7 @@ export default function HomeClient({
                           </small>
                         </div>
                         <span className={`status ${t.status.toLowerCase()}`}>
-                          {STATUS_LABELS_UZ[t.status] || t.status}
+                          {getStatusLabelUz(t.status)}
                         </span>
                       </Link>
                     ))}
@@ -1279,7 +1270,7 @@ export default function HomeClient({
               <div className="tournament-top">
                 {activeTournament && (
                   <span className="badge">
-                    {STATUS_LABELS_UZ[activeTournament.status] || activeTournament.status}
+                    {getStatusLabelUz(activeTournament.status)}
                   </span>
                 )}
                 <span className="muted">{activeSportName}</span>
@@ -1864,7 +1855,7 @@ export default function HomeClient({
                           <b>{reg.tournament?.name || 'Turnir'}</b>
                           <small>{reg.tournament?.sport?.nameUz || ''}</small>
                         </div>
-                        <span className={`status ${reg.status.toLowerCase()}`}>{reg.status}</span>
+                        <span className={`status ${reg.status.toLowerCase()}`}>{getStatusLabelUz(reg.status)}</span>
                       </div>
                     ))
                   ) : (
