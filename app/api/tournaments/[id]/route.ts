@@ -17,6 +17,8 @@ const ALLOWED_STATUSES = [
   'CANCELLED',
 ];
 
+const BEFORE_DRAW_STATUSES = ['DRAFT', 'REGISTRATION_OPEN', 'REGISTRATION_CLOSED', 'DRAW_READY'];
+
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const auth = await authorizeAdminAction(request, 'manageTournaments');
@@ -43,6 +45,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json(
         { error: 'Siz faqat o‘zingizga biriktirilgan sport turlarini boshqara olasiz' },
         { status: 403 },
+      );
+    }
+
+    if ((existing.rules as any)?.bracket && BEFORE_DRAW_STATUSES.includes(status)) {
+      return NextResponse.json(
+        { error: 'Qur’a o‘tkazilgan. Bu holatga qaytarish uchun avval turnirni qayta boshlang' },
+        { status: 409 },
       );
     }
 

@@ -11,6 +11,8 @@ import {
   signParticipantToken,
 } from '@/lib/session';
 
+const ALREADY_REGISTERED_ERROR = 'Siz ushbu turnirga allaqachon ariza topshirgansiz';
+
 export async function GET(request: Request) {
   const auth = await authorizeAdminAction(request, 'reviewRegistrations', { requireCsrf: false });
   if (!auth.ok) {
@@ -71,49 +73,49 @@ export async function POST(request: Request) {
     await recordAttempt(request, 'REGISTRATION_ATTEMPT');
 
     const existingId = getParticipantIdFromRequest(request);
-    let participant = existingId
+    let known = existingId
       ? await db.participant.findUnique({ where: { id: existingId } })
       : null;
 
     // One phone can be used by several people: a different name is a new person, never an edit.
-    if (participant && nameKey(`${participant.firstName} ${participant.lastName}`) !== nameKey(`${firstName} ${lastName}`)) {
-      participant = null;
+    if (known && nameKey(`${known.firstName} ${known.lastName}`) !== nameKey(`${firstName} ${lastName}`)) {
+      known = null;
     }
 
-    if (participant) {
+    if (known) {
       const existingReg = await db.registration.findFirst({
-        where: { tournamentId, participantId: participant.id },
+        where: { tournamentId, participantId: known.id },
       });
       if (existingReg) {
-        return NextResponse.json({ error: 'Siz ushbu turnirga allaqachon ariza topshirgansiz' }, { status: 409 });
+        return NextResponse.json({ error: ALREADY_REGISTERED_ERROR }, { status: 409 });
       }
-      participant = await db.participant.update({
-        where: { id: participant.id },
-        data: { firstName, lastName, faculty: faculty || null, course: course ?? null },
-      });
-    } else {
-      participant = await db.participant.create({
-        data: {
-          firstName,
-          lastName,
-          faculty: faculty || undefined,
-          course,
-          consentAt: new Date(),
-        },
-      });
     }
 
-    const registration = await db.registration.create({
-      data: { tournamentId, participantId: participant.id, status: 'PENDING' },
+    const registration = await db.$transaction(async (tx) => {
+      const participant = known
+        ? await tx.participant.update({
+            where: { id: known.id },
+            data: { firstName, lastName, faculty: faculty || null, course: course ?? null },
+          })
+        : await tx.participant.create({
+            data: { firstName, lastName, faculty: faculty || undefined, course, consentAt: new Date() },
+          });
+      return tx.registration.create({
+        data: { tournamentId, participantId: participant.id, status: 'PENDING' },
+      });
     });
 
     const response = NextResponse.json(registration, { status: 201 });
     response.headers.set(
       'Set-Cookie',
-      buildParticipantCookieHeader(request, signParticipantToken(participant.id)),
+      buildParticipantCookieHeader(request, signParticipantToken(registration.participantId)),
     );
     return response;
-  } catch {
+  } catch (error) {
+    // Two requests at once both pass the check above; the database keeps only the first.
+    if ((error as { code?: string })?.code === 'P2002') {
+      return NextResponse.json({ error: ALREADY_REGISTERED_ERROR }, { status: 409 });
+    }
     return NextResponse.json({ error: SERVICE_UNAVAILABLE_ERROR }, { status: 503 });
   }
 }

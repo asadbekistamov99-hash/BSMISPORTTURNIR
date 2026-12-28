@@ -32,6 +32,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       );
     }
 
+    // The bracket holds everyone approved at the draw, so that list must not change under it.
+    if (
+      (existing as any).tournament?.rules?.bracket &&
+      body.status !== existing.status &&
+      [body.status, existing.status].includes('APPROVED')
+    ) {
+      return NextResponse.json(
+        { error: 'Qur’a o‘tkazilgan: ishtirokchilar ro‘yxatini o‘zgartirish uchun avval turnirni qayta boshlang' },
+        { status: 409 },
+      );
+    }
+
     const registration = await db.registration.update({
       where: { id },
       data: { status: body.status },
