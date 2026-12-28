@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, CheckCircle2, Download, FileSpreadsheet, RefreshCw, Trophy, Users } from 'lucide-react';
 import type { AdminActor } from '@/lib/admin-roles';
+import { escapeCsv } from '@/lib/csv';
 
 type TournamentReportRow = {
   id: string;
@@ -53,14 +54,6 @@ function formatUzTime(iso: string): string {
   if (Number.isNaN(d.getTime())) return '—';
   const uz = new Date(d.getTime() + 5 * 3600 * 1000);
   return `${String(uz.getUTCDate()).padStart(2, '0')}.${String(uz.getUTCMonth() + 1).padStart(2, '0')}.${uz.getUTCFullYear()} ${String(uz.getUTCHours()).padStart(2, '0')}:${String(uz.getUTCMinutes()).padStart(2, '0')}`;
-}
-
-function escapeCsv(val: string | number | null | undefined): string {
-  const str = String(val ?? '');
-  if (/[",\n;]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
 }
 
 export default function AdminReportsTab({ actor, onNotify, onError }: Props) {
