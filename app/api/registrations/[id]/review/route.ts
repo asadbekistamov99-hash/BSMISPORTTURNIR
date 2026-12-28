@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { canAccessSport } from '@/lib/admin-team';
-import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
+import { pushNotification } from '@/lib/notification-store';
+import { getStatusLabelUz } from '@/lib/notifications';
 import { authorizeAdminAction, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -55,7 +56,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           : body.status === 'REJECTED'
             ? 'Arizangiz rad etildi'
             : 'Arizangizga tuzatish kiritish kerak';
-      pushNotification({
+      await pushNotification({
         category: 'REGISTRATION',
         title: label,
         message: `Ariza holati: ${getStatusLabelUz(body.status)}. Batafsil ma’lumotni profilingizda ko‘rishingiz mumkin.`,

@@ -5,7 +5,7 @@ import {
   type TournamentBracket,
 } from '@/lib/bracket';
 import { canAccessSport, hasPermission } from '@/lib/admin-team';
-import { pushNotification } from '@/lib/notifications';
+import { pushNotification } from '@/lib/notification-store';
 import { getAdminActorFromRequest, hasAdminCsrfHeaderOrOrigin } from '@/lib/session';
 import { getTournamentMatchesData } from '@/lib/tournament-data';
 
@@ -79,7 +79,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         data: { status: 'DRAW_READY', rules: nextRules },
       });
 
-      pushNotification({
+      await pushNotification({
         category: 'STATUS',
         title: `${tournament.name} qayta tiklandi`,
         message: 'Turnir 0-holatga qaytarildi — tasdiqlangan ishtirokchilar yangi qur’aga tayyor.',
@@ -159,7 +159,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const roundAdvanced = nextBracket.rounds.length > currentBracket.rounds.length;
     const championDecided = Boolean(nextBracket.champion) && nextBracket.champion !== currentBracket.champion;
     if (championDecided) {
-      pushNotification({
+      await pushNotification({
         category: 'STATUS',
         title: `Chempion aniqlandi: ${tournament.name}`,
         message: `Tabriklaymiz! ${nextBracket.champion} turnir chempioni bo‘ldi.`,
@@ -168,7 +168,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
     } else if (roundAdvanced) {
       const latestRound = nextBracket.rounds[nextBracket.rounds.length - 1];
-      pushNotification({
+      await pushNotification({
         category: 'MATCH',
         title: `${tournament.name}: ${latestRound.label}`,
         message: `Keyingi bosqichga ${latestRound.entryCount} nafar ishtirokchi chiqdi.`,

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { createInitialBracket, labelSameNames, securePick } from '@/lib/bracket';
 import { canAccessSport } from '@/lib/admin-team';
-import { pushNotification } from '@/lib/notifications';
+import { pushNotification } from '@/lib/notification-store';
 import { authorizeAdminAction } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -108,7 +108,7 @@ export async function POST(request: Request) {
       );
     }
 
-    pushNotification({
+    await pushNotification({
       category: 'MATCH',
       title: `Qur’a yakunlandi: ${result.tournamentName}`,
       message: `${shuffled.length} ta ishtirokchi uchun 1-bosqich juftliklari (${firstRoundCount} ta) shakllantirildi.`,

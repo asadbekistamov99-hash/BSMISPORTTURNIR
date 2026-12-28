@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { canAccessSport } from '@/lib/admin-team';
-import { getStatusLabelUz, pushNotification } from '@/lib/notifications';
+import { pushNotification } from '@/lib/notification-store';
+import { getStatusLabelUz } from '@/lib/notifications';
 import { authorizeAdminAction, SERVICE_UNAVAILABLE_ERROR } from '@/lib/session';
 
 const ALLOWED_STATUSES = [
@@ -61,7 +62,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       data: { status: status as any },
     });
     if (status !== 'DRAFT') {
-      pushNotification({
+      await pushNotification({
         category: 'STATUS',
         title: `${updated.name || 'Turnir'} holati yangilandi`,
         message: `Yangi holat: ${getStatusLabelUz(status)}.`,

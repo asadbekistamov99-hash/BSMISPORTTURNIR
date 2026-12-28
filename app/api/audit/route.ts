@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { NOTIFICATION_ENTITY_TYPE } from '@/lib/notification-store';
 import { RATE_LIMIT_ENTITY_TYPE } from '@/lib/rate-limit';
 import { authorizeAdminAction } from '@/lib/session';
 
@@ -12,7 +13,7 @@ export async function GET(request: Request) {
   }
   try {
     const visible = await db.auditLog.findMany({
-      where: { entityType: { notIn: ['AdminStaffConfig', RATE_LIMIT_ENTITY_TYPE] } },
+      where: { entityType: { notIn: ['AdminStaffConfig', RATE_LIMIT_ENTITY_TYPE, NOTIFICATION_ENTITY_TYPE] } },
       orderBy: { createdAt: 'desc' },
       take: 80,
     });

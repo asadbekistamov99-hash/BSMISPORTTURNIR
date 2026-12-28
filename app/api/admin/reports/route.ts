@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { canAccessSport, getRoleLabelUz, isValidAdminRole } from '@/lib/admin-team';
 import type { TournamentBracket } from '@/lib/bracket';
 import { db } from '@/lib/db';
+import { NOTIFICATION_ENTITY_TYPE } from '@/lib/notification-store';
 import { RATE_LIMIT_ENTITY_TYPE } from '@/lib/rate-limit';
 import { authorizeAdminAction } from '@/lib/session';
 
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
       db.tournament.findMany({ include: { sport: true }, orderBy: { createdAt: 'desc' } }),
       db.registration.findMany({ include: { tournament: { include: { sport: true } } } }),
       db.auditLog.findMany({
-        where: { entityType: { notIn: ['AdminStaffConfig', RATE_LIMIT_ENTITY_TYPE] } },
+        where: { entityType: { notIn: ['AdminStaffConfig', RATE_LIMIT_ENTITY_TYPE, NOTIFICATION_ENTITY_TYPE] } },
         orderBy: { createdAt: 'desc' },
         take: 200,
       }),

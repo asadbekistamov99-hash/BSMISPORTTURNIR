@@ -55,7 +55,6 @@ export type ScheduledMatchWithReminders = ScheduledMatch & {
 };
 
 const globalForNotifications = globalThis as unknown as {
-  bsmiNotifications?: AppNotification[];
   bsmiScheduledMatches?: ScheduledMatch[];
 };
 
@@ -83,10 +82,6 @@ export function getStatusLabelUz(status: string): string {
   return STATUS_LABELS[status] || status;
 }
 
-function getStore(): AppNotification[] {
-  return (globalForNotifications.bsmiNotifications ??= []);
-}
-
 const UZ_OFFSET_MS = 5 * 60 * 60 * 1000;
 
 export function isUzToday(iso: string, nowMs: number = Date.now()): boolean {
@@ -110,25 +105,11 @@ export function getSchedulesForSport(sportSlug: string): ScheduledMatchWithRemin
   return buildReminderFeed({ sportSlug }).schedules;
 }
 
-export function pushNotification(input: Omit<AppNotification, 'id' | 'createdAt'>): AppNotification {
-  const store = getStore();
-  const item: AppNotification = {
-    ...input,
-    id: `notif-${crypto.randomUUID()}`,
-    createdAt: new Date().toISOString(),
-  };
-  store.unshift(item);
-  if (store.length > 80) {
-    store.length = 80;
-  }
-  return item;
-}
-
 export function buildReminderFeed(options?: {
   participantId?: string | null;
   targetName?: string | null;
   sportSlug?: string | null;
-}): {
+}, stored: AppNotification[] = []): {
   notifications: AppNotification[];
   schedules: ScheduledMatchWithReminders[];
 } {
@@ -186,7 +167,7 @@ export function buildReminderFeed(options?: {
       return { ...match, checkpoints };
     });
 
-  const staticStore = getStore().filter((n) => {
+  const staticStore = stored.filter((n) => {
     if (n.participantId && (!options?.participantId || n.participantId !== options.participantId)) {
       return false;
     }
@@ -204,8 +185,4 @@ export function buildReminderFeed(options?: {
     .slice(0, 45);
 
   return { notifications, schedules: schedules.slice(0, 24) };
-}
-
-export function listNotificationsForUser(participantId?: string | null): AppNotification[] {
-  return buildReminderFeed({ participantId }).notifications;
 }
